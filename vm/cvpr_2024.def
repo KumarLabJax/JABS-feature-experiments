@@ -1,0 +1,15 @@
+# build like:
+#   singularity build --fakeroot cvpr_2024.sif cvpr_2024.def
+
+Bootstrap: docker
+From: python:3.10-bookworm
+
+%files
+    ../ /cvpr_2024/
+
+%post
+    pip install -r /cvpr_2024/vm/requirements.txt
+    export PYTHONPATH=$PYTHONPATH:/cvpr_2024/
+
+%environment
+    export PYTHONPATH=$PYTHONPATH:/cvpr_2024/
