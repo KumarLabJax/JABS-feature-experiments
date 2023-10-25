@@ -2,10 +2,6 @@
 
 import pandas as pd
 import re
-from itertools import chain
-
-df = pd.read_csv('first_20_2001_features.csv', header=0)
-features = list(df)
 
 keypoint_regex = {
     'nose': r'nose|centroid_velocity',
@@ -22,15 +18,36 @@ keypoint_regex = {
     'tip_tail': r'tip[ _]tail',
 }
 
-window_regex = r'(min|max|std_dev|mean|median) '
+window_regex = r'(min|max|std_dev|mean|median)'
 seg_regex = r'(hu[0-9]|[mn]u?[0-9]{2}|ellipse|perimeter|elongation|rectangularity|convexity|solidity|euler|hole_area|centroid_speed)'
+all_keypoint_regex = '|'.join(list(keypoint_regex.values()))
 
-'''
-keypoint_features.keys()
-dict_keys(['nose', 'left_ear', 'right_ear', 'base_neck', 'left_front_paw', 'right_front_paw', 'center_spine', 'left_rear_paw', 'right_rear_paw', 'base_tail', 'mid_tail', 'tip_tail', 'segmentation'])
-'''
 
-base_features = [x for x in features if not re.search(window_regex, x)]
-segmentation_features = [x for x in features if re.search(seg_regex, x)]
-keypoint_features = {key: [x for x in features if re.search(val, x.lower())] for key, val in keypoint_regex.items()}
-all_keypoint_features = list(set(chain.from_iterable(keypoint_features.values())))
+def filter_feature_df(features: pd.DataFrame, subset: str, keep: bool = True) -> pd.DataFrame:
+    """Filters a feature dataframe to only contain a subset of features.
+
+    Args:
+        features: input feature dataframe with the column names as keys
+        subset: string of a subset to filter the feature table by
+        keep: flag to keep the subset (true) or discard it (false)
+
+    Returns:
+        dataframe with only the requested columns
+    """
+    if subset == 'keypoints':
+        regex = all_keypoint_regex
+    elif subset == 'segmentation':
+        regex = seg_regex
+    elif subset == 'base':
+        # Note that window starts at the beginning and contains a space
+        regex = '^(?!' + window_regex + ')[a-z]'
+    elif subset in keypoint_regex.keys():
+        regex = keypoint_regex[subset]
+    else:
+        raise ValueError(f'{subset} is not a valid filter key.')
+
+    if keep:
+        select_columns = [x for x in list(features.columns) if re.search(regex, x.lower())]
+    else:
+        select_columns = [x for x in list(features.columns) if not re.search(regex, x.lower())]
+    return features[select_columns]
