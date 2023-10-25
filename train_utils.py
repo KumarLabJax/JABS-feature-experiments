@@ -209,7 +209,7 @@ def train_random_shuffle(train_labels: np.ndarray, train_features: pd.DataFrame,
 		predictions, pred_prob = infer_classifier(classifier, eval_features)
 		new_performance = eval_predictions(eval_labels, pred_prob)
 		new_performance['instance'] = i
-		performance.append(pd.DataFrame(new_performance))
+		performance.append(pd.DataFrame(new_performance, index=[0]))
 
 	performance = pd.concat(performance)
 	# Add in some useful info about the dataset it was trained on
