@@ -6,7 +6,7 @@
 #SBATCH --time=24:00:00
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=12
-#SBATCH --mem=258G
+#SBATCH --mem=256G
 
 # More CPUs will allow the job to run faster, because xgboost uses multiple CPUs.
 # However, it was not tested how memory scales with CPUs.
@@ -29,4 +29,4 @@ module load singularity
 
 # Note that --split_prefix uses jobid such that multiple batches of 10 random samples can be run simutaneously
 # If you wish to re-compute on the same dataset, you should provide the jobid previously used
-singularity run "${cvpr_img}" python3 /cvpr_2024/train_script.py --feature_set segmentation keypoints --work_dir /projects/kumar-lab/bgeuther/cvpr_2024/ --split_prefix $SLURM_JOB_ID --num_shuffles 10 --out_results /projects/kumar-lab/bgeuther/cvpr_2024/scaling_experiment_results.csv --split_dir /projects/kumar-lab/bgeuther/cvpr_2024/training_split_lists/
+singularity run "${cvpr_img}" python3 /cvpr_2024/train_script.py --feature_set segmentation keypoints --work_dir /projects/kumar-lab/bgeuther/cvpr_2024/ --split_prefix "${SLURM_JOB_ID}_" --num_shuffles 10 --out_results /projects/kumar-lab/bgeuther/cvpr_2024/scaling_experiment_results.csv --split_dir /projects/kumar-lab/bgeuther/cvpr_2024/training_split_lists/
