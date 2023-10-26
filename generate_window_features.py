@@ -46,8 +46,9 @@ def append_fft_features_to_file(feature_filename: str, window_size: int = 16):
         print(cur_base_feature)
         wave = base_features.loc[:,cur_base_feature].values
         new_features = get_freq_features(wave, window_size=window_size)
-        for key in new_features.keys():
-            input_features[key + ' ' + cur_base_feature] = new_features[key]
+        new_features = pd.DataFrame(new_features)
+        new_features = new_features.add_suffix(' ' + cur_base_feature)
+        input_features = pd.concat([input_features, new_features], axis=1)
 
     input_features.to_csv(feature_filename, index=False)
 
