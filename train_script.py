@@ -51,6 +51,12 @@ def classifier_performance_training(args, filter_set):
 
 	vids_with_labels = np.asarray(full_vid_list)[np.asarray(label_lengths) > 0].tolist()
 
+	# Setting up list of all_subsets for keypoint ablation
+	keypoint_subset = int(args.keypoint_subset) -1
+	all_subsets = ['nose_butt', 'no_ears','no_tail','no_paws','paws_and_nose','mars_no_front_paws_no_center_spine','sun_wang_paper_mars_no_tail','moseq_no_paws_no_tail', 'no_nose_no_tail']
+	if filter_set == 'all_keypoint_subsets':
+		filter_set = all_subsets[keypoint_subset]
+
 	# Note that we're using a constant test set, so we don't need to re-load it every iteration
 	_, _, test_set = next(split_dataset_generator(vids_with_labels, test_file_list=test_file_list))
 	eval_labels, eval_features = read_set(feature_folder, test_set)
@@ -90,9 +96,10 @@ def classifier_performance_training(args, filter_set):
 
 def main(argv):
 	parser = argparse.ArgumentParser(description='Script that reports trainings for a grooming classifier based on feature subsets.')
-	parser.add_argument('--feature_set', help='Feature set to use for training', type=str, default=['keypoints'], choices=['keypoints', 'segmentation'], nargs='+')
+	parser.add_argument('--feature_set', help='Feature set to use for training', type=str, default=['keypoints'], choices=['keypoints', 'segmentation','all_keypoint_subsets'], nargs='+')
+	parser.add_argument('--keypoint_subset', help='', required=True)
 	parser.add_argument('--work_dir', help='Directory where the project is located', default='.')
-	parser.add_argument('--feature_dir', help='[Sub]folder containing the paired *_features.csv and *_meta.csv calculated features', default='feature_dfs/')
+	parser.add_argument('--feature_dir', help='[Sub]folder containing the paired *_features.csv and *_meta.csv calculated features', default='/projects/kumar-lab/bgeuther/cvpr_2024/feature_dfs/')
 	parser.add_argument('--test_file', help='File containing rows indicating the test dataset', default='validation_videos.csv')
 	parser.add_argument('--split_dir', help='Folder to save the train splits into', default='training_split_lists/')
 	parser.add_argument('--max_train_count', help='Maximum number of allowable videos to place into the training set (reduces RAM)', default=np.inf, type=float)
