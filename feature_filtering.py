@@ -19,6 +19,7 @@ keypoint_regex = {
 }
 
 window_regex = r'(min|max|std_dev|mean|median)'
+fft_regex = r'(fft)'
 seg_regex = r'(hu[0-9]|[mn]u?[0-9]{2}|ellipse|perimeter|elongation|rectangularity|convexity|solidity|euler|hole_area|centroid_speed)'
 all_keypoint_regex = '|'.join(list(keypoint_regex.values()))
 
@@ -40,7 +41,7 @@ def filter_feature_df(features: pd.DataFrame, subset: str, keep: bool = True) ->
         regex = seg_regex
     elif subset == 'base':
         # Note that window starts at the beginning and contains a space
-        regex = '^(?!' + window_regex + ')[a-z]'
+        regex = '^(?!' + '|'.join([window_regex, fft_regex]) + ')[a-z]'
     elif subset in keypoint_regex.keys():
         regex = keypoint_regex[subset]
     else:
