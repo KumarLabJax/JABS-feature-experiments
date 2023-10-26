@@ -67,10 +67,10 @@ def classifier_performance_training(args, filter_set):
 		performance['filter_set'] = filter_set
 		if train_splits[i] is None:
 			out_train_file = args.split_prefix + time.strftime('%Y-%m-%d_%H-%M-%S') + '.csv'
-			np.savetxt(out_train_file, train_set, fmt='%s')
+			np.savetxt(out_train_list_folder + out_train_file, train_set, fmt='%s')
 		else:
 			out_train_file = train_splits[i]
-		performance['video_list'] = out_train_file
+		performance['video_list'] = os.path.basename(out_train_file)
 		performance['num_videos_used'] = num_videos
 		results.append(performance)
 	results = pd.concat(results)
