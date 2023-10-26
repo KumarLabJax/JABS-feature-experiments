@@ -18,25 +18,17 @@ def classifier_performance_training(args, filter_set):
 		args: argdict containing arguments from training. See `main`.
 		filter_set: a feature set to filter with.
 	"""
-	# Determine if some paths are local or work_dir referenced.
 	if os.path.exists(args.feature_dir):
 		feature_folder = args.feature_dir
-	elif os.path.exists(args.work_dir + args.feature_dir):
-		feature_folder = args.work_dir + args.feature_dir
 	else:
-		raise FileNotFoundError(f'Feature folder not found for training, supplied feature_folder: {args.feature_dir}, work_dir: {args.work_dir}')
+		raise FileNotFoundError(f'Feature folder not found for training, supplied feature_folder: {args.feature_dir}')
 	if os.path.exists(args.test_file):
 		test_file_list = args.test_file
-	elif os.path.exists(args.work_dir + args.test_file):
-		test_file_list = args.work_dir + args.test_file
 	else:
-		raise FileNotFoundError(f'Test file not found for test split, supplied test_file: {args.test_file}, work_dir: {args.work_dir}')
-	if os.path.exists(args.split_dir):
-		out_train_list_folder = args.split_dir
-	else:
-		out_train_list_folder = args.work_dir + args.split_dir
-		if not os.path.exists(out_train_list_folder):
-			os.makedirs(out_train_list_folder, exist_ok=True)
+		raise FileNotFoundError(f'Test file not found for test split, supplied test_file: {args.test_file}')
+	out_train_list_folder = args.split_dir
+	if not os.path.exists(out_train_list_folder):
+		os.makedirs(out_train_list_folder, exist_ok=True)
 
 	# Check if the splits were already generated
 	files = os.listdir(out_train_list_folder)
@@ -91,7 +83,6 @@ def classifier_performance_training(args, filter_set):
 def main(argv):
 	parser = argparse.ArgumentParser(description='Script that reports trainings for a grooming classifier based on feature subsets.')
 	parser.add_argument('--feature_set', help='Feature set to use for training', type=str, default=['keypoints'], choices=['keypoints', 'segmentation'], nargs='+')
-	parser.add_argument('--work_dir', help='Directory where the project is located', default='.')
 	parser.add_argument('--feature_dir', help='[Sub]folder containing the paired *_features.csv and *_meta.csv calculated features', default='feature_dfs/')
 	parser.add_argument('--test_file', help='File containing rows indicating the test dataset', default='validation_videos.csv')
 	parser.add_argument('--split_dir', help='Folder to save the train splits into', default='training_split_lists/')
