@@ -17,7 +17,7 @@ then
     then
         batch_line_count=$(wc -l < "${1}")
         echo "Submitting an array job for ${batch_line_count} feature files."
-        sbatch --export=BATCH_FILE="${2}" --array="1-${batch_line_count}" "${0}"
+        sbatch --export=BATCH_FILE="${1}" --array="1-${batch_line_count}" "${0}"
     else
         echo "ERROR: missing batch file." >&2
         echo "Expected usage:" >&2
