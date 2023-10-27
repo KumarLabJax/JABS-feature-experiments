@@ -11,12 +11,13 @@ import re
 import sys
 
 
-def classifier_performance_training(args, filter_set):
+def classifier_performance_training(args, filter_set: str, window_set: str):
 	"""Trains a number of classifiers and reports performance for a feature set.
 
 	Args:
 		args: argdict containing arguments from training. See `main`.
-		filter_set: a feature set to filter with.
+		filter_set: feature set to train with
+		window_set: window set to train with
 	"""
 	if os.path.exists(args.feature_dir):
 		feature_folder = args.feature_dir
@@ -47,7 +48,7 @@ def classifier_performance_training(args, filter_set):
 	_, _, test_set = next(split_dataset_generator(vids_with_labels, test_file_list=test_file_list))
 	# For performance reasons, only read in the first row with all features. Then use that to read in only the necessary features
 	_, sentinel_read = read_file(feature_folder, test_set[0], nrows=1)
-	sentinel_read = filter_feature_df(sentinel_read, filter_set)
+	sentinel_read = filter_feature_df(sentinel_read, filter_set, window_group=window_set)
 	feature_column_names = list(sentinel_read.columns)
 	del sentinel_read
 
@@ -89,6 +90,7 @@ def classifier_performance_training(args, filter_set):
 def main(argv):
 	parser = argparse.ArgumentParser(description='Script that reports trainings for a grooming classifier based on feature subsets.')
 	parser.add_argument('--feature_set', help='Feature set to use for training', type=str, default=['keypoints'], choices=['keypoints', 'segmentation'], nargs='+')
+	parser.add_argument('--window_set', help='Window feature set to train with', type=str, default=['jabs'], choices=['jabs', 'fft', 'base'], nargs='+')
 	parser.add_argument('--feature_dir', help='[Sub]folder containing the paired *_features.csv and *_meta.csv calculated features', default='feature_dfs/')
 	parser.add_argument('--test_file', help='File containing rows indicating the test dataset', default='validation_videos.csv')
 	parser.add_argument('--split_dir', help='Folder to save the train splits into', default='training_split_lists/')
@@ -100,7 +102,8 @@ def main(argv):
 	#
 	args = parser.parse_args()
 	for feature_set in args.feature_set:
-		classifier_performance_training(args, feature_set)
+		for window_set in args.window_set:
+			classifier_performance_training(args, feature_set, window_set)
 	# Report the usage for this run
 	print(getrusage(RUSAGE_SELF))
 
