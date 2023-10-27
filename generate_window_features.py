@@ -6,6 +6,8 @@ from scipy.stats import kurtosis
 from scipy.stats import skew
 from typing import Dict
 from feature_filtering import filter_feature_df
+import argparse
+import sys
 
 fft_bands = [
     [0.1, 1.0],  # Low frequency
@@ -33,7 +35,7 @@ def pad_sliding_window(arr: np.ndarray, window: int) -> np.ndarray:
 def append_fft_features_to_file(feature_filename: str, window_size: int = 16):
     """Reads in a feature file and appends fft-based frequency features to the dataframe.
 
-    FFT features are calculated by all base features. New dataframe is written out to the same filename destructively.
+    FFT features are calculated by all base features. New dataframe is written out to the same filename destructively. This will de-duplicate features before writing, but will always calculate all features.
 
     Args:
         feature_filename: File containing the features to read in.
@@ -49,6 +51,9 @@ def append_fft_features_to_file(feature_filename: str, window_size: int = 16):
         new_features = new_features.add_suffix(' ' + cur_base_feature)
         input_features = pd.concat([input_features, new_features], axis=1)
 
+    # De-duplicate any columns that may have already been present
+    input_features = input_features.iloc[:, ~input_features.columns.duplicated()]
+    # Write data out
     input_features.to_csv(feature_filename, index=False)
 
 
@@ -101,3 +106,23 @@ def get_freq_features(wave, window_size: int = 16, samplerate: int = 30) -> Dict
     feature_dict['FFT median_signal'] = np.median(padded_window_wave, axis=1)
     feature_dict['FFT median_psd'] = np.median(psd, axis=0)
     return feature_dict
+
+
+def main(argv):
+    """Main function when run in script format.
+
+    Args:
+        argv: script arguments. To get info call this function with "--help".
+    """
+    parser = argparse.ArgumentParser(description='Writes out window features for a specified file.')
+    parser.add_argument('--feature_set', help='Feature set to add', type=str, default=['fft'], choices=['fft'], nargs='+')
+    parser.add_argument('--feature_file', help='Feature file to add features to', type=str, required=True)
+    parser.add_argument('--window_size', help='Window size used for the features', default=16)
+    args = parser.parse_args()
+
+    if 'fft' in args.feature_set:
+        append_fft_features_to_file(args.feature_file)
+
+
+if __name__ == '__main__':
+    main(sys.argv[1:])
