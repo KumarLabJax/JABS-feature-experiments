@@ -43,7 +43,6 @@ def append_fft_features_to_file(feature_filename: str, window_size: int = 16):
     base_features = filter_feature_df(input_features, 'base')
 
     for cur_base_feature in base_features.keys():
-        print(cur_base_feature)
         wave = base_features.loc[:,cur_base_feature].values
         new_features = get_freq_features(wave, window_size=window_size)
         new_features = pd.DataFrame(new_features)
