@@ -71,6 +71,7 @@ def classifier_performance_training(args, filter_set: str, window_set: str):
 		# Add in some useful info to the performance
 		performance['seed'] = args.seed
 		performance['filter_set'] = filter_set
+		performance['window_set'] = window_set
 		performance['feature_count'] = len(train_features.columns)
 		if train_splits[i] is None:
 			out_train_file = args.split_prefix + time.strftime('%Y-%m-%d_%H-%M-%S') + '.csv'
