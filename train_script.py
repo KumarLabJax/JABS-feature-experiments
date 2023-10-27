@@ -1,5 +1,5 @@
 """Training script for evaluating model performance on random shuffles of the training dataset."""
-from train_utils import get_available_annotations, get_annotated_length, split_dataset_generator, read_set, prep_set, train_random_shuffle
+from train_utils import get_available_annotations, get_annotated_length, split_dataset_generator, read_set, read_file, prep_set, train_random_shuffle
 from feature_filtering import filter_feature_df
 import pandas as pd
 import numpy as np
@@ -45,9 +45,15 @@ def classifier_performance_training(args, filter_set):
 
 	# Note that we're using a constant test set, so we don't need to re-load it every iteration
 	_, _, test_set = next(split_dataset_generator(vids_with_labels, test_file_list=test_file_list))
-	eval_labels, eval_features = read_set(feature_folder, test_set)
+	# For performance reasons, only read in the first row with all features. Then use that to read in only the necessary features
+	_, sentinel_read = read_file(feature_folder, test_set[0], nrows=1)
+	sentinel_read = filter_feature_df(sentinel_read, filter_set)
+	feature_column_names = list(sentinel_read.columns)
+	del sentinel_read
+
+	# Read in the eval set
+	eval_labels, eval_features = read_set(feature_folder, test_set, feature_columns=list(feature_column_names))
 	eval_labels, eval_features = prep_set(eval_labels, eval_features)
-	eval_features = filter_feature_df(eval_features, filter_set)
 
 	results = []
 	for i in range(num_shuffles):
@@ -58,7 +64,7 @@ def classifier_performance_training(args, filter_set):
 		else:
 			train_set_used = train_set
 			num_videos = len(train_set)
-		train_labels, train_features = read_set(feature_folder, train_set_used, feature_columns=list(eval_features.columns))
+		train_labels, train_features = read_set(feature_folder, train_set_used, feature_columns=list(feature_column_names))
 		train_labels, train_features = prep_set(train_labels, train_features)
 		performance = train_random_shuffle(train_labels, train_features, eval_labels, eval_features, n_shuffles=1, classifier_seed=args.seed)
 		# Add in some useful info to the performance
