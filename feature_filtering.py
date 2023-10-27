@@ -2,6 +2,7 @@
 
 import pandas as pd
 import re
+from typing import List, Union
 
 keypoint_regex = {
     'nose': r'nose|centroid_velocity',
@@ -18,36 +19,80 @@ keypoint_regex = {
     'tip_tail': r'tip[ _]tail',
 }
 
-window_regex = r'(min|max|std_dev|mean|median)'
+jabs_window_regex = r'(min|max|std_dev|mean|median)'
+fft_window_regex = r'(fft)'
+# Note that window feature modifiers start at the beginning
+# and contains a space
+base_regex = r'^(?!' + '|'.join([jabs_window_regex, fft_window_regex]) + ')[a-z]'
+
 seg_regex = r'(hu[0-9]|[mn]u?[0-9]{2}|ellipse|perimeter|elongation|rectangularity|convexity|solidity|euler|hole_area|centroid_speed)'
 all_keypoint_regex = '|'.join(list(keypoint_regex.values()))
 
+circular_regex = r'(angle|bearing)'
 
-def filter_feature_df(features: pd.DataFrame, subset: str, keep: bool = True) -> pd.DataFrame:
+
+def filter_feature_df(features: pd.DataFrame, base_group: str, window_group: Union[str, None] = 'jabs', keep: bool = True, remove_base: bool = False, remove_circular: bool = False) -> pd.DataFrame:
     """Filters a feature dataframe to only contain a subset of features.
 
     Args:
         features: input feature dataframe with the column names as keys
-        subset: string of a subset to filter the feature table by
+        base_group: string of base features to keep
+        window_group: string of window features to keep (None yields only base features)
         keep: flag to keep the subset (true) or discard it (false)
+        remove_base: flag to remove the base features
+        remove_circular: flag to remove features that are circular. Useful for feature calculation to just drop circular features
 
     Returns:
         dataframe with only the requested columns
     """
-    if subset == 'keypoints':
-        regex = all_keypoint_regex
-    elif subset == 'segmentation':
-        regex = seg_regex
-    elif subset == 'base':
-        # Note that window starts at the beginning and contains a space
-        regex = '^(?!' + window_regex + ')[a-z]'
-    elif subset in keypoint_regex.keys():
-        regex = keypoint_regex[subset]
-    else:
-        raise ValueError(f'{subset} is not a valid filter key.')
+    found_features = list(features.columns)
+    selected_features = []
+    # Add in base features to the list
+    if not remove_base:
+        selected_features = selected_features + filter_features(found_features, base_regex)
 
-    if keep:
-        select_columns = [x for x in list(features.columns) if re.search(regex, x.lower())]
+    # Add in window features to the list
+    if window_group is None or window_group == 'base' or base_group == 'base':
+        pass
+    elif window_group == 'jabs':
+        selected_features = selected_features + filter_features(found_features, '^' + jabs_window_regex)
+    elif window_group == 'fft':
+        selected_features = selected_features + filter_features(found_features, '^' + fft_window_regex)
     else:
-        select_columns = [x for x in list(features.columns) if not re.search(regex, x.lower())]
-    return features[select_columns]
+        raise ValueError(f'{window_group} is not a valid group key.')
+
+    # Select base groups from currently selected features
+    if base_group == 'base':
+        pass
+    elif base_group == 'keypoints':
+        selected_features = filter_features(selected_features, all_keypoint_regex)
+    elif base_group == 'segmentation':
+        selected_features = filter_features(selected_features, seg_regex)
+    elif base_group in keypoint_regex.keys():
+        selected_features = filter_features(selected_features, keypoint_regex[base_group])
+    else:
+        raise ValueError(f'{base_group} is not a valid filter key.')
+
+    if remove_circular:
+        selected_features = [x for x in selected_features if not re.search(circular_regex, x)]
+
+    # Invert selection if requested
+    if not keep:
+        selected_features = [x for x in found_features if x not in selected_features]
+
+    # Sort them to always have the same order
+    selected_features = sorted(selected_features)
+    return features[selected_features]
+
+
+def filter_features(feature_list: List[str], regex: str) -> List[str]:
+    """Filters a list of features by a regex string.
+
+    Args:
+        feature_list: a list of strings for features
+        regex: the regex to filter by
+
+    Returns:
+        the filtered feature list
+    """
+    return [x for x in feature_list if re.search(regex, x.lower())]

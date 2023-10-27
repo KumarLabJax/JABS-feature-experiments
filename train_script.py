@@ -1,5 +1,5 @@
 """Training script for evaluating model performance on random shuffles of the training dataset."""
-from train_utils import get_available_annotations, get_annotated_length, split_dataset_generator, read_set, prep_set, train_random_shuffle
+from train_utils import get_available_annotations, get_annotated_length, split_dataset_generator, read_set, read_file, prep_set, train_random_shuffle
 from feature_filtering import filter_feature_df
 import pandas as pd
 import numpy as np
@@ -11,12 +11,13 @@ import re
 import sys
 
 
-def classifier_performance_training(args, filter_set):
+def classifier_performance_training(args, filter_set: str, window_set: str):
 	"""Trains a number of classifiers and reports performance for a feature set.
 
 	Args:
 		args: argdict containing arguments from training. See `main`.
-		filter_set: a feature set to filter with.
+		filter_set: feature set to train with
+		window_set: window set to train with
 	"""
 	if os.path.exists(args.feature_dir):
 		feature_folder = args.feature_dir
@@ -45,9 +46,15 @@ def classifier_performance_training(args, filter_set):
 
 	# Note that we're using a constant test set, so we don't need to re-load it every iteration
 	_, _, test_set = next(split_dataset_generator(vids_with_labels, test_file_list=test_file_list))
-	eval_labels, eval_features = read_set(feature_folder, test_set)
+	# For performance reasons, only read in the first row with all features. Then use that to read in only the necessary features
+	_, sentinel_read = read_file(feature_folder, test_set[0], nrows=1)
+	sentinel_read = filter_feature_df(sentinel_read, filter_set, window_group=window_set)
+	feature_column_names = list(sentinel_read.columns)
+	del sentinel_read
+
+	# Read in the eval set
+	eval_labels, eval_features = read_set(feature_folder, test_set, feature_columns=list(feature_column_names))
 	eval_labels, eval_features = prep_set(eval_labels, eval_features)
-	eval_features = filter_feature_df(eval_features, filter_set)
 
 	results = []
 	for i in range(num_shuffles):
@@ -58,13 +65,13 @@ def classifier_performance_training(args, filter_set):
 		else:
 			train_set_used = train_set
 			num_videos = len(train_set)
-		train_labels, train_features = read_set(feature_folder, train_set_used)
+		train_labels, train_features = read_set(feature_folder, train_set_used, feature_columns=list(feature_column_names))
 		train_labels, train_features = prep_set(train_labels, train_features)
-		train_features = filter_feature_df(train_features, filter_set)
 		performance = train_random_shuffle(train_labels, train_features, eval_labels, eval_features, n_shuffles=1, classifier_seed=args.seed)
 		# Add in some useful info to the performance
 		performance['seed'] = args.seed
 		performance['filter_set'] = filter_set
+		performance['window_set'] = window_set
 		performance['feature_count'] = len(train_features.columns)
 		if train_splits[i] is None:
 			out_train_file = args.split_prefix + time.strftime('%Y-%m-%d_%H-%M-%S') + '.csv'
@@ -84,6 +91,7 @@ def classifier_performance_training(args, filter_set):
 def main(argv):
 	parser = argparse.ArgumentParser(description='Script that reports trainings for a grooming classifier based on feature subsets.')
 	parser.add_argument('--feature_set', help='Feature set to use for training', type=str, default=['keypoints'], choices=['keypoints', 'segmentation'], nargs='+')
+	parser.add_argument('--window_set', help='Window feature set to train with', type=str, default=['jabs'], choices=['jabs', 'fft', 'base'], nargs='+')
 	parser.add_argument('--feature_dir', help='[Sub]folder containing the paired *_features.csv and *_meta.csv calculated features', default='feature_dfs/')
 	parser.add_argument('--test_file', help='File containing rows indicating the test dataset', default='validation_videos.csv')
 	parser.add_argument('--split_dir', help='Folder to save the train splits into', default='training_split_lists/')
@@ -95,7 +103,8 @@ def main(argv):
 	#
 	args = parser.parse_args()
 	for feature_set in args.feature_set:
-		classifier_performance_training(args, feature_set)
+		for window_set in args.window_set:
+			classifier_performance_training(args, feature_set, window_set)
 	# Report the usage for this run
 	print(getrusage(RUSAGE_SELF))
 
