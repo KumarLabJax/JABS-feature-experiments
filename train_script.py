@@ -58,9 +58,8 @@ def classifier_performance_training(args, filter_set):
 		else:
 			train_set_used = train_set
 			num_videos = len(train_set)
-		train_labels, train_features = read_set(feature_folder, train_set_used)
+		train_labels, train_features = read_set(feature_folder, train_set_used, feature_columns=list(eval_features.columns))
 		train_labels, train_features = prep_set(train_labels, train_features)
-		train_features = filter_feature_df(train_features, filter_set)
 		performance = train_random_shuffle(train_labels, train_features, eval_labels, eval_features, n_shuffles=1, classifier_seed=args.seed)
 		# Add in some useful info to the performance
 		performance['seed'] = args.seed
