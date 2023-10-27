@@ -28,8 +28,10 @@ base_regex = r'^(?!' + '|'.join([jabs_window_regex, fft_window_regex]) + ')[a-z]
 seg_regex = r'(hu[0-9]|[mn]u?[0-9]{2}|ellipse|perimeter|elongation|rectangularity|convexity|solidity|euler|hole_area|centroid_speed)'
 all_keypoint_regex = '|'.join(list(keypoint_regex.values()))
 
+circular_regex = r'(angle|bearing)'
 
-def filter_feature_df(features: pd.DataFrame, base_group: str, window_group: Union[str, None] = 'jabs', keep: bool = True, remove_base: bool = False) -> pd.DataFrame:
+
+def filter_feature_df(features: pd.DataFrame, base_group: str, window_group: Union[str, None] = 'jabs', keep: bool = True, remove_base: bool = False, remove_circular: bool = False) -> pd.DataFrame:
     """Filters a feature dataframe to only contain a subset of features.
 
     Args:
@@ -38,6 +40,7 @@ def filter_feature_df(features: pd.DataFrame, base_group: str, window_group: Uni
         window_group: string of window features to keep (None yields only base features)
         keep: flag to keep the subset (true) or discard it (false)
         remove_base: flag to remove the base features
+        remove_circular: flag to remove features that are circular. Useful for feature calculation to just drop circular features
 
     Returns:
         dataframe with only the requested columns
@@ -69,6 +72,9 @@ def filter_feature_df(features: pd.DataFrame, base_group: str, window_group: Uni
         selected_features = filter_features(selected_features, keypoint_regex[base_group])
     else:
         raise ValueError(f'{base_group} is not a valid filter key.')
+
+    if remove_circular:
+        selected_features = [x for x in selected_features if not re.search(circular_regex, x)]
 
     # Invert selection if requested
     if not keep:

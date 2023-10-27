@@ -40,7 +40,7 @@ def append_fft_features_to_file(feature_filename: str, window_size: int = 16):
         window_size: Window size to calculate the features. Vector size is 2*window + 1 such that example is centered.
     """
     input_features = pd.read_csv(feature_filename)
-    base_features = filter_feature_df(input_features, 'base')
+    base_features = filter_feature_df(input_features, 'base', remove_circular=True)
 
     for cur_base_feature in base_features.keys():
         wave = base_features.loc[:,cur_base_feature].values
