@@ -53,20 +53,25 @@ def read_set(folder: str, videos: List[str]) -> Tuple[List[np.ndarray], List[pd.
 	return labels, features
 
 
-def read_file(folder: str, video: str) -> Tuple[np.ndarray, pd.DataFrame]:
+def read_file(folder: str, video: str, features: List[str] = None, nrows: int = None) -> Tuple[np.ndarray, pd.DataFrame]:
 	"""Reads feature annotation pairs from a written out file.
 
 	Args:
 		folder: folder where the files are present
 		video: name of the video to read
+		features: optional. If supplied will only read the feature columns in the list
+		nrows: number of rows to read. Default is all.
 
 	Returns:
 		tuple of (labels, features)
 		labels: numpy array containing 0 (negative label), 1 (positive label), or -1 (unlabeled).
 		features: pandas dataframe of the corresponding features for labels. Column names are the feature name  
 	"""
-	labels = pd.read_csv(folder + video + '_' + META_SUFFIX + '.csv')['labels'].values
-	features = pd.read_csv(folder + video + '_' + FEATURE_SUFFIX + '.csv')
+	labels = pd.read_csv(folder + video + '_' + META_SUFFIX + '.csv', nrows=nrows)['labels'].values
+	if features is None:
+		features = pd.read_csv(folder + video + '_' + FEATURE_SUFFIX + '.csv', nrows=nrows)
+	else:
+		features = pd.read_csv(folder + video + '_' + FEATURE_SUFFIX + '.csv', nrows=nrows, usecol=features)
 	return labels, features
 
 
