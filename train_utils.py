@@ -242,12 +242,14 @@ def split_dataset_generator(input_videos: list, percent_train: Optional[float] =
 
 	if train_file_list:
 		train_videos = pd.read_csv(train_file_list, header=None, dtype=str)[0].values
-		train_videos = np.intersect1d(remaining_videos, train_videos)
+		# train_videos = np.intersect1d(remaining_videos, train_videos)
+		train_videos = [x for x in train_videos if x in remaining_videos]
 		remaining_videos = np.setdiff1d(remaining_videos, train_videos)
 
 	if test_file_list:
 		test_videos = pd.read_csv(test_file_list, header=None, dtype=str)[0].values
-		test_videos = np.intersect1d(remaining_videos, test_videos)
+		# test_videos = np.intersect1d(remaining_videos, test_videos)
+		test_videos = [x for x in test_videos if x in remaining_videos]
 		remaining_videos = np.setdiff1d(remaining_videos, test_videos)
 	else:
 		test_videos = None
