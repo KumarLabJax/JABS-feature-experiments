@@ -55,9 +55,9 @@ def filter_feature_df(features: pd.DataFrame, base_group: str, window_group: Uni
     if window_group is None or window_group == 'base' or base_group == 'base':
         pass
     elif window_group == 'jabs':
-        selected_features = selected_features + filter_features(found_features, jabs_window_regex)
+        selected_features = selected_features + filter_features(found_features, '^' + jabs_window_regex)
     elif window_group == 'fft':
-        selected_features = selected_features + filter_features(found_features, fft_window_regex)
+        selected_features = selected_features + filter_features(found_features, '^' + fft_window_regex)
     else:
         raise ValueError(f'{window_group} is not a valid group key.')
 
