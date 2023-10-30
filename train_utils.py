@@ -33,12 +33,14 @@ def get_available_annotations(folder: str) -> list:
 	return list(set(feature_files) & set(meta_files))
 
 
-def read_set(folder: str, videos: List[str]) -> Tuple[List[np.ndarray], List[pd.DataFrame]]:
+def read_set(folder: str, videos: List[str], feature_columns: List[str] = None, nrows: int = None) -> Tuple[List[np.ndarray], List[pd.DataFrame]]:
 	"""Reads a group of annotation and feature pairs and returns a list of them.
 
 	Args:
 		folder: folder where annotations are present
 		videos: list of videos to read
+		feature_columns: optional. If supplied will only read the feature columns in the list
+		nrows: number of rows to read. Default is all.
 
 	Returns:
 		tuple of lists for (labels, features)
@@ -47,26 +49,31 @@ def read_set(folder: str, videos: List[str]) -> Tuple[List[np.ndarray], List[pd.
 	labels = []
 	features = []
 	for video in videos:
-		cur_label, cur_feature = read_file(folder, video)
+		cur_label, cur_feature = read_file(folder, video, feature_columns, nrows)
 		labels.append(cur_label)
 		features.append(cur_feature)
 	return labels, features
 
 
-def read_file(folder: str, video: str) -> Tuple[np.ndarray, pd.DataFrame]:
+def read_file(folder: str, video: str, feature_columns: List[str] = None, nrows: int = None) -> Tuple[np.ndarray, pd.DataFrame]:
 	"""Reads feature annotation pairs from a written out file.
 
 	Args:
 		folder: folder where the files are present
 		video: name of the video to read
+		feature_columns: optional. If supplied will only read the feature columns in the list
+		nrows: number of rows to read. Default is all.
 
 	Returns:
 		tuple of (labels, features)
 		labels: numpy array containing 0 (negative label), 1 (positive label), or -1 (unlabeled).
 		features: pandas dataframe of the corresponding features for labels. Column names are the feature name  
 	"""
-	labels = pd.read_csv(folder + video + '_' + META_SUFFIX + '.csv')['labels'].values
-	features = pd.read_csv(folder + video + '_' + FEATURE_SUFFIX + '.csv')
+	labels = pd.read_csv(folder + video + '_' + META_SUFFIX + '.csv', nrows=nrows)['labels'].values
+	if feature_columns is None:
+		features = pd.read_csv(folder + video + '_' + FEATURE_SUFFIX + '.csv', nrows=nrows)
+	else:
+		features = pd.read_csv(folder + video + '_' + FEATURE_SUFFIX + '.csv', nrows=nrows, usecols=feature_columns)
 	return labels, features
 
 
@@ -237,12 +244,12 @@ def split_dataset_generator(input_videos: list, percent_train: Optional[float] =
 
 	if train_file_list:
 		train_videos = pd.read_csv(train_file_list, header=None, dtype=str)[0].values
-		train_videos = np.intersect1d(remaining_videos, train_videos)
+		train_videos = [x for x in train_videos if x in remaining_videos]
 		remaining_videos = np.setdiff1d(remaining_videos, train_videos)
 
 	if test_file_list:
 		test_videos = pd.read_csv(test_file_list, header=None, dtype=str)[0].values
-		test_videos = np.intersect1d(remaining_videos, test_videos)
+		test_videos = [x for x in test_videos if x in remaining_videos]
 		remaining_videos = np.setdiff1d(remaining_videos, test_videos)
 	else:
 		test_videos = None
