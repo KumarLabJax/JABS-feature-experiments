@@ -44,6 +44,7 @@ arr_of_windows=("jabs" "fft")
 # Variables that you should change
 code_folder="/cvpr_2024/code/"
 feature_dir="/projects/kumar-lab/bgeuther/cvpr_2024/feature_dfs/"
+validation_list="/projects/kumar-lab/bgeuther/cvpr_2024/validation_videos.csv"
 split_prefix="${SLURM_JOB_ID}_"
 split_dir="/projects/kumar-lab/bgeuther/cvpr_2024/training_split_lists/"
 output_file="/projects/kumar-lab/bgeuther/cvpr_2024/scaling_experiment_results.csv"
@@ -76,4 +77,4 @@ else
 fi
 
 # Run the code to evaluate performance
-singularity run "${cvpr_img}" python3 "${code_folder}/train_script.py" --feature_set "${feature_set}" --window_set "${window_set}" --split_prefix "${split_prefix}" --num_shuffles 10 --out_results "${output_file}" --split_dir "${split_dir}"
+singularity run "${cvpr_img}" python3 "${code_folder}/train_script.py" --feature_dir "${feature_dir}" --test_file "${validation_list}" --feature_set "${feature_set}" --window_set "${window_set}" --split_prefix "${split_prefix}" --num_shuffles 10 --out_results "${output_file}" --split_dir "${split_dir}"
