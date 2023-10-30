@@ -4,6 +4,7 @@ import pandas as pd
 from scipy import signal
 from scipy.stats import kurtosis
 from scipy.stats import skew
+from scipy.signal import convolve
 from typing import Dict
 from feature_filtering import filter_feature_df
 import argparse
@@ -18,19 +19,23 @@ fft_bands = [
 ]
 
 
-def pad_sliding_window(arr: np.ndarray, window: int) -> np.ndarray:
+def pad_sliding_window(arr: np.ndarray, window: int, pad_nan: bool = True) -> np.ndarray:
     """Generates a sliding window view of an input array with nan-padding.
 
     Args:
         arr: 1d array to generate a sliding window
         window: half size of sliding window
+        pad_nan: True will pad with nans, False will pad with value at the edge
 
     Returns:
         a VIEW (do NOT modify) of the input array
     """
-    arr_ext = np.concatenate([np.full(window, np.nan), arr, np.full(window, np.nan)])
+    if pad_nan:
+        arr_ext = np.concatenate([np.full(window, np.nan), arr, np.full(window, np.nan)])
+    else:
+        arr_ext = np.concatenate([np.full(window, arr[0]), arr, np.full(window, arr[-1])])
     return np.lib.stride_tricks.sliding_window_view(arr_ext, window_shape=window * 2 + 1)
-
+    
 
 def append_fft_features_to_file(feature_filename: str, window_size: int = 16):
     """Reads in a feature file and appends fft-based frequency features to the dataframe.
@@ -83,7 +88,7 @@ def get_freq_features(wave, window_size: int = 16, samplerate: int = 30) -> Dict
     # p9.ggplot(plot_df, p9.aes(x='freq'))+p9.geom_line(p9.aes(y='welch'), color='red')+p9.geom_line(p9.aes(y='stft'), color='blue')
 
     padded_window_wave = pad_sliding_window(wave, window_size)
-    window_masks = padded_window_wave != 0
+    window_masks = np.isnan(padded_window_wave)
     for no_data_row in np.where(np.all(window_masks == False, axis=1)):
         window_masks[no_data_row] = 1
 
@@ -108,6 +113,69 @@ def get_freq_features(wave, window_size: int = 16, samplerate: int = 30) -> Dict
     return feature_dict
 
 
+
+def append_jaaba_features_to_file(feature_filename: str, window_size: int = 16):
+    """Reads in a feature file and appends JAABA-defined features to the dataframe.
+
+    JAABA features are calculated by all base features. New dataframe is written out to the same filename destructively. This will de-duplicate features before writing, but will always calculate all features.
+
+    Args:
+        feature_filename: File containing the features to read in.
+        window_size: Window size to calculate the features. Vector size is 2*window + 1 such that example is centered.
+    """
+    input_features = pd.read_csv(feature_filename)
+    base_features = filter_feature_df(input_features, 'base', remove_circular=True)
+
+    for cur_base_feature in base_features.keys():
+        features = base_features.loc[:, cur_base_feature].values
+        new_features = get_jaaba_features(features, window_size=window_size)
+        new_features = pd.DataFrame(new_features)
+        new_features = new_features.add_suffix(' ' + cur_base_feature)
+        input_features = pd.concat([input_features, new_features], axis=1)
+
+    # De-duplicate any columns that may have already been present
+    input_features = input_features.iloc[:, ~input_features.columns.duplicated()]
+    # Write data out
+    input_features.to_csv(feature_filename, index=False)
+
+
+
+def get_jaaba_features(features, window_size=16, num_harmonic=3):
+    """Generates JAABA-defined features https://jaaba.sourceforge.net/WindowFeatureComputation.html#Types.
+
+    Args:
+        features: 1d array of base features to run transformations on
+        window_size: Size of window to use for calculating window features
+
+    Returns:
+        Feature dictionary
+    """
+    feature_dict = {}
+    padded_window_wave = pad_sliding_window(features, window_size)
+    # padded_window_wave_not_nan = pad_sliding_window(features, window_size,pad_nan=False)
+    window_masks = ~np.isnan(padded_window_wave)
+    for no_data_row in np.where(np.all(window_masks == False, axis=1)):
+        window_masks[no_data_row] = 1
+    
+    feature_dict['JAABA mean'] = np.mean(padded_window_wave, axis=1,where=window_masks)
+    feature_dict['JAABA min'] = np.min(padded_window_wave, axis=1, initial=np.max(features), where=window_masks)
+    feature_dict['JAABA max'] = np.max(padded_window_wave, axis=1, initial=np.min(features), where=window_masks)
+    feature_dict['JAABA std'] = np.std(padded_window_wave, axis=1, where=window_masks)
+
+    w = window_size * 2 + 1
+    x = np.linspace(0,np.pi * num_harmonic, w)
+    # TODO: add time period of 0.5 and 1.5. Can do with for loop
+    cosine_func = np.cos(x) / w * (num_harmonic + 1)
+    harmonic = convolve(features,cosine_func,mode='same')
+    feature_dict['JAABA harmonic'] = harmonic
+    # Put some effort into histogram features but they are only included in JAABA's "more" template. 
+    # Unclear if JAABA runs the bin range on all data or just data in window
+    # feature_dict['hist'] = np.apply_along_axis(np.histogram, 1, padded_window_wave_not_nan, bins=num_bins, density=True)
+    # padding is equal to same for boundaries
+    return feature_dict
+
+
+
 def main(argv):
     """Main function when run in script format.
 
@@ -115,13 +183,15 @@ def main(argv):
         argv: script arguments. To get info call this function with "--help".
     """
     parser = argparse.ArgumentParser(description='Writes out window features for a specified file.')
-    parser.add_argument('--feature_set', help='Feature set to add', type=str, default=['fft'], choices=['fft'], nargs='+')
+    parser.add_argument('--feature_set', help='Feature set to add', type=str, default=['fft'], choices=['fft','jaaba'], nargs='+')
     parser.add_argument('--feature_file', help='Feature file to add features to', type=str, required=True)
     parser.add_argument('--window_size', help='Window size used for the features', default=16)
     args = parser.parse_args()
 
     if 'fft' in args.feature_set:
         append_fft_features_to_file(args.feature_file)
+    elif 'jaaba' in args.feature_set:
+        append_jaaba_features_to_file(args.feature_file)
 
 
 if __name__ == '__main__':
