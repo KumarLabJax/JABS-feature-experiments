@@ -45,7 +45,7 @@ all_keypoint_regex = '|'.join(list(keypoint_regex.values()))
 
 circular_regex = r'(angle|bearing)'
 
-all_feature_set_keys = ['keypoints', 'segmentation'] + list(all_keypoint_subsets.keys())
+all_feature_set_keys = ['base', 'keypoints', 'segmentation'] + list(all_keypoint_subsets.keys())
 
 
 def filter_feature_df(features: pd.DataFrame, base_group: str, window_group: Union[str, None] = 'jabs', keep: bool = True, remove_base: bool = False, remove_circular: bool = False) -> pd.DataFrame:
