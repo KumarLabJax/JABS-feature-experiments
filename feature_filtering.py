@@ -19,6 +19,21 @@ keypoint_regex = {
     'tip_tail': r'tip[ _]tail',
 }
 
+all_keypoint_subsets = {
+    'nose_butt': ['nose', 'base_tail'],
+    'no_ears': ['nose', 'base_neck', 'left_front_paw', 'right_front_paw', 'center_spine', 'left_rear_paw', 'right_rear_paw', 'base_tail', 'mid_tail', 'tip_tail'],
+    'no_tail': ['nose', 'left_ear', 'right_ear', 'base_neck', 'left_front_paw', 'right_front_paw', 'center_spine', 'left_rear_paw', 'right_rear_paw', 'base_tail'],
+    'no_paws': ['nose', 'left_ear', 'right_ear', 'base_neck', 'center_spine', 'base_tail', 'mid_tail', 'tip_tail'],
+    'paws_and_nose': ['nose', 'left_front_paw', 'right_front_paw', 'center_spine', 'left_rear_paw', 'right_rear_paw'],
+    # https://elifesciences.org/articles/63720 Figure 2
+    'mars_no_front_paws_no_center_spine': ['nose', 'left_ear', 'right_ear', 'base_neck', 'left_rear_paw', 'right_rear_paw', 'base_tail', 'mid_tail', 'tip_tail'],
+    # https://www.mdpi.com/2073-8994/14/5/875 Figure 2 Same as MARS subset except removes tail
+    'sun_wang_paper_mars_no_tail': ['nose', 'left_ear', 'right_ear', 'base_neck', 'base_tail'],
+    # https://www.ncbi.nlm.nih.gov/pmc/articles/PMC10055085/ Figure 1, panel A
+    'moseq_no_paws_no_tail': ['nose', 'left_ear', 'right_ear', 'base_neck', 'center_spine', 'base_tail'],
+    'no_nose_no_tail': ['left_ear', 'right_ear', 'base_neck', 'left_front_paw', 'right_front_paw', 'center_spine', 'left_rear_paw', 'right_rear_paw', 'base_tail'],
+}
+
 jabs_window_regex = r'(min|max|std_dev|mean|median)'
 fft_window_regex = r'(fft)'
 # Note that window feature modifiers start at the beginning
@@ -29,6 +44,8 @@ seg_regex = r'(hu[0-9]|[mn]u?[0-9]{2}|ellipse|perimeter|elongation|rectangularit
 all_keypoint_regex = '|'.join(list(keypoint_regex.values()))
 
 circular_regex = r'(angle|bearing)'
+
+all_feature_set_keys = ['base', 'keypoints', 'segmentation'] + list(all_keypoint_subsets.keys())
 
 
 def filter_feature_df(features: pd.DataFrame, base_group: str, window_group: Union[str, None] = 'jabs', keep: bool = True, remove_base: bool = False, remove_circular: bool = False) -> pd.DataFrame:
@@ -70,6 +87,10 @@ def filter_feature_df(features: pd.DataFrame, base_group: str, window_group: Uni
         selected_features = filter_features(selected_features, seg_regex)
     elif base_group in keypoint_regex.keys():
         selected_features = filter_features(selected_features, keypoint_regex[base_group])
+    elif base_group in all_keypoint_subsets.keys():
+        subset_regex = '|'.join([seg_regex] + [regex for key,regex in keypoint_regex.items() if key not in all_keypoint_subsets[base_group]])
+        selected_features = filter_features(selected_features, all_keypoint_regex)
+        selected_features = filter_features(selected_features, subset_regex, False)
     else:
         raise ValueError(f'{base_group} is not a valid filter key.')
 
@@ -85,14 +106,18 @@ def filter_feature_df(features: pd.DataFrame, base_group: str, window_group: Uni
     return features[selected_features]
 
 
-def filter_features(feature_list: List[str], regex: str) -> List[str]:
+def filter_features(feature_list: List[str], regex: str, keep: str = True) -> List[str]:
     """Filters a list of features by a regex string.
 
     Args:
         feature_list: a list of strings for features
         regex: the regex to filter by
+        keep: bool to keep (true) or remove (false) entries based on regex
 
     Returns:
         the filtered feature list
     """
-    return [x for x in feature_list if re.search(regex, x.lower())]
+    if keep:
+        return [x for x in feature_list if re.search(regex, x.lower())]
+    else:
+        return [x for x in feature_list if not re.search(regex, x.lower())]

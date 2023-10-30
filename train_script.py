@@ -1,6 +1,6 @@
 """Training script for evaluating model performance on random shuffles of the training dataset."""
 from train_utils import get_available_annotations, get_annotated_length, split_dataset_generator, read_set, read_file, prep_set, train_random_shuffle
-from feature_filtering import filter_feature_df
+from feature_filtering import filter_feature_df, all_feature_set_keys
 import pandas as pd
 import numpy as np
 import time
@@ -90,7 +90,7 @@ def classifier_performance_training(args, filter_set: str, window_set: str):
 
 def main(argv):
 	parser = argparse.ArgumentParser(description='Script that reports trainings for a grooming classifier based on feature subsets.')
-	parser.add_argument('--feature_set', help='Feature set to use for training', type=str, default=['keypoints'], choices=['keypoints', 'segmentation'], nargs='+')
+	parser.add_argument('--feature_set', help='Feature set to use for training', type=str, default=['keypoints'], choices=all_feature_set_keys, nargs='+')
 	parser.add_argument('--window_set', help='Window feature set to train with', type=str, default=['jabs'], choices=['jabs', 'fft', 'base'], nargs='+')
 	parser.add_argument('--feature_dir', help='[Sub]folder containing the paired *_features.csv and *_meta.csv calculated features', default='feature_dfs/')
 	parser.add_argument('--test_file', help='File containing rows indicating the test dataset', default='validation_videos.csv')
