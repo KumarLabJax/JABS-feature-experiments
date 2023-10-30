@@ -1,6 +1,6 @@
 """Training script for evaluating model performance on random shuffles of the training dataset."""
 from train_utils import get_available_annotations, get_annotated_length, split_dataset_generator, read_set, read_file, prep_set, train_random_shuffle
-from feature_filtering import filter_feature_df, all_keypoint_subsets
+from feature_filtering import filter_feature_df, all_feature_set_keys
 import pandas as pd
 import numpy as np
 import time
@@ -43,11 +43,6 @@ def classifier_performance_training(args, filter_set: str, window_set: str):
 	label_lengths = [get_annotated_length(feature_folder, x) for x in full_vid_list]
 
 	vids_with_labels = np.asarray(full_vid_list)[np.asarray(label_lengths) > 0].tolist()
-
-	# Setting up list of all_subsets for keypoint ablation
-	keypoint_subset = int(args.keypoint_subset) -1
-	if filter_set == 'all_keypoint_subsets':
-		filter_set = all_keypoint_subsets[keypoint_subset]
 
 	# Note that we're using a constant test set, so we don't need to re-load it every iteration
 	_, _, test_set = next(split_dataset_generator(vids_with_labels, test_file_list=test_file_list))
@@ -95,8 +90,7 @@ def classifier_performance_training(args, filter_set: str, window_set: str):
 
 def main(argv):
 	parser = argparse.ArgumentParser(description='Script that reports trainings for a grooming classifier based on feature subsets.')
-	parser.add_argument('--feature_set', help='Feature set to use for training', type=str, default=['keypoints'], choices=['keypoints', 'segmentation','all_keypoint_subsets'], nargs='+')
-	parser.add_argument('--keypoint_subset', help='Index of the keypoint subset to train with', type=int, choices=list(range(len(all_keypoint_subsets))))
+	parser.add_argument('--feature_set', help='Feature set to use for training', type=str, default=['keypoints'], choices=all_feature_set_keys, nargs='+')
 	parser.add_argument('--window_set', help='Window feature set to train with', type=str, default=['jabs'], choices=['jabs', 'fft', 'base'], nargs='+')
 	parser.add_argument('--feature_dir', help='[Sub]folder containing the paired *_features.csv and *_meta.csv calculated features', default='feature_dfs/')
 	parser.add_argument('--test_file', help='File containing rows indicating the test dataset', default='validation_videos.csv')

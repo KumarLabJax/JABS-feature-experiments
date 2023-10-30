@@ -19,7 +19,20 @@ keypoint_regex = {
     'tip_tail': r'tip[ _]tail',
 }
 
-all_keypoint_subsets = ['nose_butt', 'no_ears','no_tail','no_paws','paws_and_nose','mars_no_front_paws_no_center_spine','sun_wang_paper_mars_no_tail','moseq_no_paws_no_tail', 'no_nose_no_tail']
+all_keypoint_subsets = {
+    'nose_butt': ['nose', 'base_tail'],
+    'no_ears': ['nose', 'base_neck', 'left_front_paw', 'right_front_paw', 'center_spine', 'left_rear_paw', 'right_rear_paw', 'base_tail', 'mid_tail', 'tip_tail'],
+    'no_tail': ['nose', 'left_ear', 'right_ear', 'base_neck', 'left_front_paw', 'right_front_paw', 'center_spine', 'left_rear_paw', 'right_rear_paw', 'base_tail'],
+    'no_paws': ['nose', 'left_ear', 'right_ear', 'base_neck', 'center_spine', 'base_tail', 'mid_tail', 'tip_tail'],
+    'paws_and_nose': ['nose', 'left_front_paw', 'right_front_paw', 'center_spine', 'left_rear_paw', 'right_rear_paw'],
+    # https://elifesciences.org/articles/63720 Figure 2
+    'mars_no_front_paws_no_center_spine': ['nose', 'left_ear', 'right_ear', 'base_neck', 'left_rear_paw', 'right_rear_paw', 'base_tail', 'mid_tail', 'tip_tail'],
+    # https://www.mdpi.com/2073-8994/14/5/875 Figure 2 Same as MARS subset except removes tail
+    'sun_wang_paper_mars_no_tail': ['nose', 'left_ear', 'right_ear', 'base_neck', 'base_tail'],
+    # https://www.ncbi.nlm.nih.gov/pmc/articles/PMC10055085/ Figure 1, panel A
+    'moseq_no_paws_no_tail': ['nose', 'left_ear', 'right_ear', 'base_neck', 'center_spine', 'base_tail'],
+    'no_nose_no_tail': ['left_ear', 'right_ear', 'base_neck', 'left_front_paw', 'right_front_paw', 'center_spine', 'left_rear_paw', 'right_rear_paw', 'base_tail'],
+}
 
 jabs_window_regex = r'(min|max|std_dev|mean|median)'
 fft_window_regex = r'(fft)'
@@ -32,39 +45,12 @@ all_keypoint_regex = '|'.join(list(keypoint_regex.values()))
 
 circular_regex = r'(angle|bearing)'
 
-nose_butt_kpts = ['nose','base_tail']
-nose_butt = '|'.join([seg_regex] + [regex for key,regex in keypoint_regex.items() if not key in nose_butt_kpts])
-
-no_ears_kpts = ['nose','base_neck','left_front_paw','right_front_paw','center_spine','left_rear_paw','right_rear_paw','base_tail','mid_tail','tip_tail']
-no_ears = '|'.join([seg_regex] + [regex for key,regex in keypoint_regex.items() if not key in no_ears_kpts])
-
-no_tail_kpts = ['nose','left_ear','right_ear','base_neck','left_front_paw','right_front_paw','center_spine','left_rear_paw','right_rear_paw','base_tail']
-no_tail = '|'.join([seg_regex] + [regex for key,regex in keypoint_regex.items() if not key in no_tail_kpts])
-
-no_paws_kpts = ['nose','left_ear','right_ear','base_neck','center_spine','base_tail','mid_tail','tip_tail']
-no_paws = '|'.join([seg_regex] + [regex for key,regex in keypoint_regex.items() if not key in no_paws_kpts])
-
-paws_and_nose_kpts = ['nose','left_front_paw','right_front_paw','center_spine','left_rear_paw','right_rear_paw']
-paws_and_nose = '|'.join([seg_regex] + [regex for key,regex in keypoint_regex.items() if not key in paws_and_nose_kpts])
-
-# https://elifesciences.org/articles/63720 Figure 2
-mars_no_front_paws_no_center_spine_kpts = ['nose','left_ear','right_ear','base_neck','left_rear_paw','right_rear_paw','base_tail','mid_tail','tip_tail']
-mars_no_front_paws_no_center_spine = '|'.join([seg_regex] + [regex for key,regex in keypoint_regex.items() if not key in mars_no_front_paws_no_center_spine_kpts])
-
-# https://www.mdpi.com/2073-8994/14/5/875 Figure 2 Same as MARS subset except removes tail
-sun_wang_paper_mars_no_tail_kpts = ['nose','left_ear','right_ear','base_neck','base_tail']
-sun_wang_paper_mars_no_tail = '|'.join([seg_regex] + [regex for key,regex in keypoint_regex.items() if not key in sun_wang_paper_mars_no_tail_kpts])
-
-# https://www.ncbi.nlm.nih.gov/pmc/articles/PMC10055085/ Figure 1, panel A
-moseq_no_paws_no_tail_kpts = ['nose','left_ear','right_ear','base_neck','center_spine','base_tail']
-moseq_no_paws_no_tail = '|'.join([seg_regex] + [regex for key,regex in keypoint_regex.items() if not key in moseq_no_paws_no_tail_kpts])
-
-no_nose_no_tail_kpts = ['left_ear','right_ear','base_neck','left_front_paw','right_front_paw','center_spine','left_rear_paw','right_rear_paw','base_tail']
-no_nose_no_tail = '|'.join([seg_regex] + [regex for key,regex in keypoint_regex.items() if not key in no_nose_no_tail_kpts])
+all_feature_set_keys = ['keypoints', 'segmentation', 'all_keypoint_subsets'] + list(all_keypoint_subsets.keys())
 
 
 def filter_feature_df(features: pd.DataFrame, base_group: str, window_group: Union[str, None] = 'jabs', keep: bool = True, remove_base: bool = False, remove_circular: bool = False) -> pd.DataFrame:
     """Filters a feature dataframe to only contain a subset of features.
+
     Args:
         features: input feature dataframe with the column names as keys
         base_group: string of base features to keep
@@ -101,33 +87,10 @@ def filter_feature_df(features: pd.DataFrame, base_group: str, window_group: Uni
         selected_features = filter_features(selected_features, seg_regex)
     elif base_group in keypoint_regex.keys():
         selected_features = filter_features(selected_features, keypoint_regex[base_group])
-    elif base_group == 'nose_butt':
+    elif base_group in all_keypoint_subsets.keys():
+        subset_regex = '|'.join([seg_regex] + [regex for key,regex in keypoint_regex.items() if key not in all_keypoint_subsets[base_group]])
         selected_features = filter_features(selected_features, all_keypoint_regex)
-        selected_features = filter_features(selected_features, nose_butt, False)
-    elif base_group == 'no_ears':
-        selected_features = filter_features(selected_features, all_keypoint_regex)
-        selected_features = filter_features(selected_features, no_ears, False)
-    elif base_group == 'no_tail':
-        selected_features = filter_features(selected_features, all_keypoint_regex)
-        selected_features = filter_features(selected_features, no_tail, False)
-    elif base_group == 'no_paws':
-        selected_features = filter_features(selected_features, all_keypoint_regex)
-        selected_features = filter_features(selected_features, no_paws, False)
-    elif base_group == 'paws_and_nose':
-        selected_features = filter_features(selected_features, all_keypoint_regex)
-        selected_features = filter_features(selected_features, paws_and_nose, False)
-    elif base_group == 'mars_no_front_paws_no_center_spine':
-        selected_features = filter_features(selected_features, all_keypoint_regex)
-        selected_features = filter_features(selected_features, mars_no_front_paws_no_center_spine, False)
-    elif base_group == 'sun_wang_paper_mars_no_tail':
-        selected_features = filter_features(selected_features, all_keypoint_regex)
-        selected_features = filter_features(selected_features, sun_wang_paper_mars_no_tail, False)
-    elif base_group == 'moseq_no_paws_no_tail':
-        selected_features = filter_features(selected_features, all_keypoint_regex)
-        selected_features = filter_features(selected_features, moseq_no_paws_no_tail, False)
-    elif base_group == 'no_nose_no_tail':
-        selected_features = filter_features(selected_features, all_keypoint_regex)
-        selected_features = filter_features(selected_features, no_nose_no_tail, False)
+        selected_features = filter_features(selected_features, subset_regex, False)
     else:
         raise ValueError(f'{base_group} is not a valid filter key.')
 
