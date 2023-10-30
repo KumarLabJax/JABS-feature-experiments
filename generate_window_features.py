@@ -83,7 +83,7 @@ def get_freq_features(wave, window_size: int = 16, samplerate: int = 30) -> Dict
     # p9.ggplot(plot_df, p9.aes(x='freq'))+p9.geom_line(p9.aes(y='welch'), color='red')+p9.geom_line(p9.aes(y='stft'), color='blue')
 
     padded_window_wave = pad_sliding_window(wave, window_size)
-    window_masks = padded_window_wave != 0
+    window_masks = ~np.isnan(padded_window_wave)
     for no_data_row in np.where(np.all(window_masks == False, axis=1)):
         window_masks[no_data_row] = 1
 
@@ -98,12 +98,12 @@ def get_freq_features(wave, window_size: int = 16, samplerate: int = 30) -> Dict
     feature_dict['FFT min_psd'] = np.min(psd, axis=0)
     feature_dict['FFT ave_psd'] = np.average(psd, axis=0)
     feature_dict['FFT std_psd'] = np.std(psd, axis=0)
-    feature_dict['FFT ave_signal'] = np.average(padded_window_wave, axis=1, weights=window_masks)
+    feature_dict['FFT ave_signal'] = np.mean(padded_window_wave, axis=1, where=window_masks)
     feature_dict['FFT std_signal'] = np.std(padded_window_wave, axis=1, where=window_masks)
     feature_dict['FFT max_signal'] = np.max(padded_window_wave, axis=1, initial=np.min(wave), where=window_masks)
     feature_dict['FFT min_signal'] = np.min(padded_window_wave, axis=1, initial=np.max(wave), where=window_masks)
     feature_dict['FFT top_freq'] = freqs[np.argmax(psd, axis=0)]
-    feature_dict['FFT median_signal'] = np.median(padded_window_wave, axis=1)
+    feature_dict['FFT median_signal'] = np.ma.median(np.ma.array(padded_window_wave, mask=~window_masks), axis=1).filled()
     feature_dict['FFT median_psd'] = np.median(psd, axis=0)
     return feature_dict
 
