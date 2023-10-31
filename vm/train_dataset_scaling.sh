@@ -42,7 +42,7 @@ arr_of_subsets=("keypoints" "segmentation" "base" "nose_butt" "no_ears" "no_tail
 arr_of_windows=("jabs" "fft")
 
 # Variables that you should change
-code_folder="/cvpr_2024/code/"
+code_folder="/cvpr_2024/"
 feature_dir="/projects/kumar-lab/bgeuther/cvpr_2024/feature_dfs/"
 validation_list="/projects/kumar-lab/bgeuther/cvpr_2024/validation_videos.csv"
 split_prefix="${SLURM_JOB_ID}_"
@@ -54,7 +54,7 @@ module load singularity
 # Picks the feature set via the array
 # feature_set = arr_id/num_features (eg 1:num_features will cycle through all features)
 # window_set = arr_id%num_features (eg 1:num_features will be the first window set and num_features+1:num_features*2 will be the second window set)
-if [[ -z ${SLURM_ARRAY_TASK_ID} ]]
+if [[ -n ${SLURM_ARRAY_TASK_ID} ]]
 then
 	num_features=${#arr_of_subsets[@]}
 	num_windows=${#arr_of_windows[@]}
@@ -62,11 +62,11 @@ then
 	if [[ ${SLURM_ARRAY_TASK_ID} -le 0 ]]
 	then
 		echo "Only array values > 0 allows. Provided ${SLURM_ARRAY_TASK_ID}."
-		exit(1)
+		exit 1
 	elif [[ $((num_features * num_windows)) -lt ${SLURM_ARRAY_TASK_ID} ]]
 	then
 		echo "Array index of ${SLURM_ARRAY_TASK_ID} was provided when only $((num_features * num_windows)) different combinations are available."
-		exit(1)
+		exit 1
 	else
 		feature_set=${arr_of_subsets[$(((SLURM_ARRAY_TASK_ID - 1) / num_features))]}
 		window_set=${arr_of_windows[$(((SLURM_ARRAY_TASK_ID - 1) % num_features))]}
