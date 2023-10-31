@@ -57,6 +57,8 @@ def classifier_performance_training(args, filter_set: str, window_set: str):
 	eval_labels, eval_features = prep_set(eval_labels, eval_features)
 
 	results = []
+	feature_out = []
+	feature_out_file = os.path.splitext(args.out_results)[0] + '_' + time.strftime('%Y-%m-%d_%H-%M-%S') + '_feature_importances.csv'
 	for i in range(num_shuffles):
 		train_set, _, test_set = next(split_dataset_generator(vids_with_labels, test_file_list=test_file_list, train_file_list=train_splits[i]))
 		if len(train_set) > args.max_train_count:
@@ -67,12 +69,14 @@ def classifier_performance_training(args, filter_set: str, window_set: str):
 			num_videos = len(train_set)
 		train_labels, train_features = read_set(feature_folder, train_set_used, feature_columns=list(feature_column_names))
 		train_labels, train_features = prep_set(train_labels, train_features)
-		performance = train_random_shuffle(train_labels, train_features, eval_labels, eval_features, n_shuffles=1, classifier_seed=args.seed)
+		performance, feature_importances = train_random_shuffle(train_labels, train_features, eval_labels, eval_features, n_shuffles=1, classifier_seed=args.seed)
 		# Add in some useful info to the performance
 		performance['seed'] = args.seed
 		performance['filter_set'] = filter_set
 		performance['window_set'] = window_set
 		performance['feature_count'] = len(train_features.columns)
+		performance['feature_file'] = feature_out_file
+		performance['feature_row'] = i
 		if train_splits[i] is None:
 			out_train_file = args.split_prefix + time.strftime('%Y-%m-%d_%H-%M-%S') + '.csv'
 			np.savetxt(out_train_list_folder + out_train_file, train_set, fmt='%s')
@@ -81,11 +85,17 @@ def classifier_performance_training(args, filter_set: str, window_set: str):
 		performance['video_list'] = os.path.basename(out_train_file)
 		performance['num_videos_used'] = num_videos
 		results.append(performance)
+		feature_out.append(feature_importances)
 	results = pd.concat(results)
+	feature_out = pd.concat(feature_out).reset_index(drop=True)
 	if not os.path.exists(args.out_results):
 		results.to_csv(args.out_results, mode='w', index=False, header=True)
 	else:
 		results.to_csv(args.out_results, mode='a', index=False, header=False)
+	if not os.path.exists(feature_out_file):
+		feature_out.to_csv(feature_out_file, mode='w', index=False, header=True)
+	else:
+		feature_out.to_csv(feature_out_file, mode='a', index=False, header=False)
 
 
 def main(argv):
