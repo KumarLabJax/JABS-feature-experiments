@@ -35,7 +35,7 @@ def pad_sliding_window(arr: np.ndarray, window: int, pad_nan: bool = True) -> np
     else:
         arr_ext = np.concatenate([np.full(window, arr[0]), arr, np.full(window, arr[-1])])
     return np.lib.stride_tricks.sliding_window_view(arr_ext, window_shape=window * 2 + 1)
-    
+
 
 def append_fft_features_to_file(feature_filename: str, window_size: int = 16):
     """Reads in a feature file and appends fft-based frequency features to the dataframe.
@@ -140,40 +140,57 @@ def append_jaaba_features_to_file(feature_filename: str, window_size: int = 16):
 
 
 
-def get_jaaba_features(features, window_size=16, num_harmonic=3):
-    """Generates JAABA-defined features https://jaaba.sourceforge.net/WindowFeatureComputation.html#Types.
+def get_jaaba_features(features, window_size=16, num_harmonic=3, change_window_radii=[3, 7]):
+    """Generates JAABA-defined features https://jaaba.sourceforge.net/WindowFeatureComputation.html#Types. These features all begin with 'JAABA' and are:
+    mean, min, max, std, haromonic 1, harmonic 2, harmonic 3, change 3, change 7, diff_neighbor_mean, diff_neighbor_min, diff_neighbor_max, zscore_neighbors
+    Does not include histogram as it is not a part of the default template.
 
     Args:
         features: 1d array of base features to run transformations on
-        window_size: Size of window to use for calculating window features
+        window_size: Size of window to use for calculating window features. Defaults to 16 for grooming dataset.
+        num_harmonic: Number of harmonics for harmonic features. JAABA paper uses time periods of 1, 2, and 3.
+        change_window_radii: The values used in the JAABA paper are 3 and 7 for window sizes for the change feature.
 
     Returns:
         Feature dictionary
     """
     feature_dict = {}
     padded_window_wave = pad_sliding_window(features, window_size)
-    # padded_window_wave_not_nan = pad_sliding_window(features, window_size,pad_nan=False)
+    # This variable is only used for the histogram feature (not incorporated)
+    padded_window_wave_not_nan = pad_sliding_window(features, window_size,pad_nan=False)
     window_masks = ~np.isnan(padded_window_wave)
     for no_data_row in np.where(np.all(window_masks == False, axis=1)):
         window_masks[no_data_row] = 1
-    
+
     feature_dict['JAABA mean'] = np.mean(padded_window_wave, axis=1,where=window_masks)
     feature_dict['JAABA min'] = np.min(padded_window_wave, axis=1, initial=np.max(features), where=window_masks)
     feature_dict['JAABA max'] = np.max(padded_window_wave, axis=1, initial=np.min(features), where=window_masks)
     feature_dict['JAABA std'] = np.std(padded_window_wave, axis=1, where=window_masks)
-
     w = window_size * 2 + 1
-    x = np.linspace(0,np.pi * num_harmonic, w)
-    # TODO: add time period of 0.5 and 1.5. Can do with for loop
-    cosine_func = np.cos(x) / w * (num_harmonic + 1)
-    harmonic = convolve(features,cosine_func,mode='same')
-    feature_dict['JAABA harmonic'] = harmonic
+    for cur_harmonic in np.arange(num_harmonic)+1:
+        x = np.linspace(0,np.pi * cur_harmonic, w)
+        cosine_func = np.cos(x) / w * (cur_harmonic + 1)
+        harmonic = convolve(features,cosine_func,mode='same')
+        feature_dict[f'JAABA harmonic {cur_harmonic}'] = harmonic
+
+    for radii in change_window_radii:
+        # The code uses 1 and 3, but the publication uses 3 and 7. We are going to use 3 and 7.
+        radii_window = pad_sliding_window(features,radii)
+        radii_masks = ~np.isnan(radii_window)
+        radii_means = np.mean(radii_window,axis=1, where=radii_masks)
+        mean_window = pad_sliding_window(radii_means,window_size, pad_nan=False)
+        change = mean_window[:,-1] - mean_window[:,0]
+        feature_dict[f'JAABA change {radii}'] = change
+
+    feature_dict['JAABA diff_neighbor_mean'] = features - feature_dict['JAABA mean']
+    feature_dict['JAABA diff_neighbor_min'] = features - feature_dict['JAABA min']
+    feature_dict['JAABA diff_neighbor_max'] = features - feature_dict['JAABA max']
+    feature_dict['JAABA zscore_neighbors'] = (features - feature_dict['JAABA mean']) / feature_dict['JAABA std']
     # Put some effort into histogram features but they are only included in JAABA's "more" template. 
     # Unclear if JAABA runs the bin range on all data or just data in window
     # feature_dict['hist'] = np.apply_along_axis(np.histogram, 1, padded_window_wave_not_nan, bins=num_bins, density=True)
     # padding is equal to same for boundaries
     return feature_dict
-
 
 
 def main(argv):
