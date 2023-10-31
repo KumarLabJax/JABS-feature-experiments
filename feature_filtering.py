@@ -36,9 +36,10 @@ all_keypoint_subsets = {
 
 jabs_window_regex = r'(min|max|std_dev|mean|median)'
 fft_window_regex = r'(fft)'
+jaaba_window_regex = r'(jaaba)'
 # Note that window feature modifiers start at the beginning
 # and contains a space
-base_regex = r'^(?!' + '|'.join([jabs_window_regex, fft_window_regex]) + ')[a-z]'
+base_regex = r'^(?!' + '|'.join([jabs_window_regex, fft_window_regex, jaaba_window_regex]) + ')[a-z]'
 
 seg_regex = r'(hu[0-9]|[mn]u?[0-9]{2}|ellipse|perimeter|elongation|rectangularity|convexity|solidity|euler|hole_area|centroid_speed)'
 all_keypoint_regex = '|'.join(list(keypoint_regex.values()))
@@ -75,6 +76,8 @@ def filter_feature_df(features: pd.DataFrame, base_group: str, window_group: Uni
         selected_features = selected_features + filter_features(found_features, '^' + jabs_window_regex)
     elif window_group == 'fft':
         selected_features = selected_features + filter_features(found_features, '^' + fft_window_regex)
+    elif window_group == 'jaaba':
+        selected_features = selected_features + filter_features(found_features, '^' + jaaba_window_regex)
     else:
         raise ValueError(f'{window_group} is not a valid group key.')
 
