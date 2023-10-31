@@ -140,7 +140,7 @@ def prep_set(labels: List[np.ndarray], features: List[pd.DataFrame]) -> Tuple[np
 	return combine_annotations(trimmed_labels, trimmed_features)
 
 
-def train_classifier(labels: np.ndarray, features: pd.DataFrame, random_state: int = None) -> _xgboost.XGBClassifier:
+def train_classifier(labels: np.ndarray, features: pd.DataFrame, random_state: int = None) -> Tuple[_xgboost.XGBClassifier, np.ndarray]:
 	"""Trains an xgboost classifier fit to the training data.
 
 	Args:
@@ -149,14 +149,19 @@ def train_classifier(labels: np.ndarray, features: pd.DataFrame, random_state: i
 		random_state: random state to use for the classifier
 
 	Returns:
-		trained xgboost classifier
+		tuple of classifier and feature_metrics
+		classifier: trained xgboost classifier
+		feature_metrics: array of feature importances
 	"""
 	if random_state:
 		classifier = _xgboost.XGBClassifier(random_state=random_state)
 	else:
 		classifier = _xgboost.XGBClassifier()
+	# classifier.feature_names = list(features.keys())
 	classifier = classifier.fit(features.values, labels)
-	return classifier
+	importances = classifier.feature_importances_
+
+	return classifier, importances
 
 
 def infer_classifier(classifier: _xgboost.XGBClassifier, features: pd.DataFrame) -> Tuple[np.ndarray, np.ndarray]:
@@ -196,7 +201,7 @@ def eval_predictions(gt_labels: np.ndarray, pred_prob: np.ndarray) -> dict:
 	return eval_metrics
 
 
-def train_random_shuffle(train_labels: np.ndarray, train_features: pd.DataFrame, eval_labels: np.ndarray, eval_features: pd.DataFrame, n_shuffles: int = 1, classifier_seed: int = 0xC0FFEE) -> dict:
+def train_random_shuffle(train_labels: np.ndarray, train_features: pd.DataFrame, eval_labels: np.ndarray, eval_features: pd.DataFrame, n_shuffles: int = 1, classifier_seed: int = 0xC0FFEE) -> Tuple[pd.DataFrame, pd.DataFrame]:
 	"""Trains multiple classifiers and reports the performance.
 
 	Args:
@@ -208,23 +213,28 @@ def train_random_shuffle(train_labels: np.ndarray, train_features: pd.DataFrame,
 		classifier_seed: if n_shuffles is 1, use this seed for the classifier
 
 	Returns:
-		pandas dataframe of performance metrics
+		tuple of 2 pandas dataframes
+		dataframe 1: performance metrics
+		dataframe 2: feature importances
 	"""
 	performance = []
+	feature_importances = []
 	for i in range(n_shuffles):
-		classifier = train_classifier(train_labels, train_features, random_state=classifier_seed if n_shuffles == 1 else None)
+		classifier, feature_importance = train_classifier(train_labels, train_features, random_state=classifier_seed if n_shuffles == 1 else None)
 		predictions, pred_prob = infer_classifier(classifier, eval_features)
 		new_performance = eval_predictions(eval_labels, pred_prob)
 		new_performance['instance'] = i
 		performance.append(pd.DataFrame(new_performance, index=[0]))
+		feature_importances.append(pd.DataFrame([feature_importance], index=[0], columns=train_features.columns))
 
 	performance = pd.concat(performance)
+	feature_importances = pd.concat(feature_importances)
 	# Add in some useful info about the dataset it was trained on
 	performance['train_label_size'] = len(train_labels)
 	performance['train_not_behavior'] = np.sum(1 - train_labels)
 	performance['train_behavior'] = np.sum(train_labels)
 
-	return performance
+	return performance, feature_importances
 
 
 def split_dataset_generator(input_videos: list, percent_train: Optional[float] = None, train_file_list: Optional[str] = None, test_file_list: Optional[str] = None) -> Tuple[list, list, Optional[list]]:
