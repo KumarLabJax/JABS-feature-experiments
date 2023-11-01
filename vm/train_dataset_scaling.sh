@@ -68,8 +68,8 @@ then
 		echo "Array index of ${SLURM_ARRAY_TASK_ID} was provided when only $((num_features * num_windows)) different combinations are available."
 		exit 1
 	else
-		feature_set=${arr_of_subsets[$(((SLURM_ARRAY_TASK_ID - 1) / num_features))]}
-		window_set=${arr_of_windows[$(((SLURM_ARRAY_TASK_ID - 1) % num_features))]}
+		feature_set=${arr_of_subsets[$(((SLURM_ARRAY_TASK_ID - 1) % num_features))]}
+		window_set=${arr_of_windows[$(((SLURM_ARRAY_TASK_ID - 1) / num_features))]}
 	fi
 else
 	feature_set="keypoints"
