@@ -34,11 +34,13 @@
 #   ~1hr per training (2181790x765 features)
 #   80GB RAM when loading the entire training dataset at once
 #   ~130GB RAM when training (2181790x765 features)
+# FFT and JAABA features are larger, so they require more time.
+# array jobs for large keypoint sets + large window sets (FFT: 13, 17, 18 and JAABA: 25, 29, 30)
 
 cvpr_img=/projects/kumar-lab/bgeuther/cvpr_2024/cvpr_2024.sif
 # 12 feature subsets
 arr_of_subsets=("keypoints" "segmentation" "base" "nose_butt" "no_ears" "no_tail" "no_paws" "paws_and_nose" "mars_no_front_paws_no_center_spine" "sun_wang_paper_mars_no_tail" "moseq_no_paws_no_tail" "no_nose_no_tail")
-# 2 window subsets
+# 3 window subsets
 arr_of_windows=("jabs" "fft" "jaaba")
 
 # Variables that you should change
