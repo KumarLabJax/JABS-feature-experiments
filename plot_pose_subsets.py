@@ -1,0 +1,149 @@
+"""Plotting script for generating the keypoint subset + segmentation panels."""
+import plotnine as p9
+import pandas as pd
+import numpy as np
+import cv2
+import h5py
+import re
+from typing import List
+from feature_filtering import all_keypoint_subsets, keypoint_regex
+keypoint_idxs = {key: i for i, key in enumerate(keypoint_regex.keys())}
+
+frame = 10
+pose_file = '/media/bgeuther/Storage/TempStorage/grooming/BackTracked_Data_ForJABS_2021/2009_pose_est_v6.h5'
+
+with h5py.File(pose_file, 'r') as f:
+	pose = f['poseest/points'][frame, 0, :, :]
+	segmentation = f['poseest/seg_data'][frame, 0, :, :, :]
+
+
+JABS_SKELETON = [
+	[0, 3],
+	[3, 6],
+	[6, 9],
+	[9, 10],
+	[10, 11],
+	[0, 1],
+	[0, 2],
+	[6, 4],
+	[6, 5],
+	[9, 7],
+	[9, 8],
+]
+
+MARS_SKELETON = [
+	[0, 1],
+	[1, 3],
+	[3, 7],
+	[7, 9],
+	[9, 8],
+	[8, 3],
+	[3, 2],
+	[2, 0],
+	[9, 10],
+	[10, 11],
+]
+
+SUN_SKELETON = [
+	[0, 3],
+	[1, 3],
+	[2, 3],
+	[9, 3],
+]
+
+
+def plot_pose(pose, keypoint_mask: List[int] = [], keypoint_skeleton: List[List[int]] = JABS_SKELETON):
+	"""Returns a plot containing the keypoints plotted as a skeleton.
+
+	Args:
+		pose: pose data
+		keypoint_mask: List of keypoint indices to remove from the plot
+		keypoint_skeleton: Keypoint links to use, default JABS
+	"""
+	pose_subset = np.delete(pose, keypoint_mask, axis=0)
+	pose_df = pd.DataFrame({'x': pose_subset[:, 0], 'y': pose_subset[:, 1]})
+	line_df = []
+	for i, pair in enumerate(keypoint_skeleton):
+		if np.any([np.isin(x, keypoint_mask) for x in pair]):
+			continue
+		line_df.append(pd.DataFrame({'x': pose[pair, 0], 'y': pose[pair, 1], 'grp': i}))
+	line_df = pd.concat(line_df)
+	plot = p9.ggplot()
+	plot += p9.geom_line(line_df, p9.aes(x='x', y='y', group='grp'))
+	plot += p9.geom_point(pose_df, p9.aes(x='x', y='y'))
+	plot += p9.theme_void()
+	plot += p9.theme(aspect_ratio=1.0)
+	return plot
+
+
+def make_egocentric_points(pose: np.ndarray, align_keypoints: List[int] = [0, 9]) -> np.ndarray:
+	"""Transforms a keypoint list to be egocentric based on alignment keypoints.
+
+	Args:
+		pose: pose to transform
+		align_keypoints: indices of the keypoints to align to
+	"""
+	assert len(align_keypoints) == 2
+	angle = np.arctan2(pose[align_keypoints[1], 0].astype(float) - pose[align_keypoints[0], 0].astype(float), pose[align_keypoints[1], 1].astype(float) - pose[align_keypoints[0], 1].astype(float)) + np.pi / 2
+	center = np.mean(pose[align_keypoints], axis=0)
+	transform_mat = cv2.getRotationMatrix2D([0., 0.], angle=angle * 180 / np.pi, scale=1.0)
+	transformed_keypoints = np.dot(pose - center, transform_mat)[:, :2]
+	return transformed_keypoints
+
+
+def plot_seg(seg_data: np.ndarray):
+	"""Plots segmentation contour on a frame.
+
+	Args:
+		seg_data: a full matrix of shape [n_contours, n_points, 2] that contains -1 padded point data
+	"""
+	trimmed_contours = [trim_contour(seg_data[i]) for i in range(seg_data.shape[0])]
+	plot_df = []
+	for i, c in enumerate(trimmed_contours):
+		tmp_df = pd.DataFrame({'x': c[:, 0], 'y': c[:, 1], 'idx': i})
+		tmp_df['xend'], tmp_df['yend'] = np.split(np.roll(tmp_df[['x', 'y']].values, 1, axis=0), 2, axis=1)
+		plot_df.append(tmp_df)
+	plot_df = pd.concat(plot_df)
+	plot = p9.ggplot()
+	plot += p9.geom_segment(plot_df, p9.aes(x='x', y='y', xend='xend', yend='yend', group='idx'))
+	plot += p9.theme_void()
+	plot += p9.theme(aspect_ratio=1.0)
+	return plot
+
+
+def trim_contour(contour_data: np.ndarray, default: int = -1) -> np.ndarray:
+	"""Trims contour data by the default values.
+
+	Args:
+		contour_data: array of shape [n_points, 2] that contains padded contour data
+		default: the pad value for the data
+
+	Returns:
+		contour data. If the contour data is all pads, the shape is [0,2]
+	"""
+	assert contour_data.ndim == 2
+	assert contour_data.shape[1] == 2
+	detected_pads = np.all(contour_data == default, axis=1)
+	if np.all(detected_pads):
+		return np.zeros([0, 2], dtype=np.int16)
+	return contour_data[~detected_pads, :]
+
+
+egocentric_pose = make_egocentric_points(pose)
+plot_pose(egocentric_pose, []).save('JABS_Skeleton.svg')
+for subset_key, subset_list in all_keypoint_subsets.items():
+	if subset_key == 'sun_wang_paper_mars_no_tail':
+		skeleton = SUN_SKELETON
+	elif subset_key == 'mars_no_front_paws_no_center_spine':
+		skeleton = MARS_SKELETON
+	elif subset_key == 'nose_butt':
+		skeleton = [[0, 9]]
+	else:
+		skeleton = JABS_SKELETON
+	keypoints_to_remove = [idx for key, idx in keypoint_idxs.items() if key not in subset_list]
+	plot = plot_pose(egocentric_pose, keypoints_to_remove, skeleton)
+	# print(plot)
+	plot.save(f'{subset_key}_Skeleton.svg')
+
+
+plot_seg(segmentation).save('Segmentation.svg')
