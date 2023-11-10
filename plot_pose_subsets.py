@@ -4,8 +4,7 @@ import pandas as pd
 import numpy as np
 import cv2
 import h5py
-import re
-from typing import List
+from typing import List, Optional
 from feature_filtering import all_keypoint_subsets, keypoint_regex
 keypoint_idxs = {key: i for i, key in enumerate(keypoint_regex.keys())}
 
@@ -52,24 +51,40 @@ SUN_SKELETON = [
 ]
 
 
-def plot_pose(pose, keypoint_mask: List[int] = [], keypoint_skeleton: List[List[int]] = JABS_SKELETON):
+def plot_pose(pose, keypoint_mask: List[int] = [], keypoint_skeleton: List[List[int]] = JABS_SKELETON, hidden_color: Optional[str] = None) -> p9.ggplot:
 	"""Returns a plot containing the keypoints plotted as a skeleton.
 
 	Args:
 		pose: pose data
 		keypoint_mask: List of keypoint indices to remove from the plot
 		keypoint_skeleton: Keypoint links to use, default JABS
+		hidden_color: Optional. If provided, will still plot keypoints/lines but instead with the provided color
+
+	Returns:
+		Plotnine plot object with the skeleton and keypoints plotted.
 	"""
 	pose_subset = np.delete(pose, keypoint_mask, axis=0)
 	pose_df = pd.DataFrame({'x': pose_subset[:, 0], 'y': pose_subset[:, 1]})
+	if hidden_color:
+		hidden_keypoints = pose[keypoint_mask, :]
+		hidden_keypoints = pd.DataFrame({'x': hidden_keypoints[:, 0], 'y': hidden_keypoints[:, 1]})
+		hidden_line_df = []
 	line_df = []
 	for i, pair in enumerate(keypoint_skeleton):
 		if np.any([np.isin(x, keypoint_mask) for x in pair]):
+			if hidden_color:
+				hidden_line_df.append(pd.DataFrame({'x': pose[pair, 0], 'y': pose[pair, 1], 'grp': i}))
 			continue
 		line_df.append(pd.DataFrame({'x': pose[pair, 0], 'y': pose[pair, 1], 'grp': i}))
-	line_df = pd.concat(line_df)
 	plot = p9.ggplot()
-	plot += p9.geom_line(line_df, p9.aes(x='x', y='y', group='grp'))
+	if hidden_color:
+		if len(hidden_line_df) > 0:
+			hidden_line_df = pd.concat(hidden_line_df)
+			plot += p9.geom_line(hidden_line_df, p9.aes(x='x', y='y', group='grp'), color=hidden_color)
+		plot += p9.geom_point(hidden_keypoints, p9.aes(x='x', y='y'), color=hidden_color)
+	if len(line_df) > 0:
+		line_df = pd.concat(line_df)
+		plot += p9.geom_line(line_df, p9.aes(x='x', y='y', group='grp'))
 	plot += p9.geom_point(pose_df, p9.aes(x='x', y='y'))
 	plot += p9.theme_void()
 	plot += p9.theme(aspect_ratio=1.0)
@@ -91,11 +106,14 @@ def make_egocentric_points(pose: np.ndarray, align_keypoints: List[int] = [0, 9]
 	return transformed_keypoints
 
 
-def plot_seg(seg_data: np.ndarray):
+def plot_seg(seg_data: np.ndarray) -> p9.ggplot:
 	"""Plots segmentation contour on a frame.
 
 	Args:
 		seg_data: a full matrix of shape [n_contours, n_points, 2] that contains -1 padded point data
+
+	Returns:
+		Plotnine plot object containing the segmentation contour.
 	"""
 	trimmed_contours = [trim_contour(seg_data[i]) for i in range(seg_data.shape[0])]
 	plot_df = []
