@@ -51,7 +51,7 @@ SUN_SKELETON = [
 ]
 
 
-def plot_pose(pose, keypoint_mask: List[int] = [], keypoint_skeleton: List[List[int]] = JABS_SKELETON, hidden_color: Optional[str] = None) -> p9.ggplot:
+def plot_pose(pose, keypoint_mask: List[int] = [], keypoint_skeleton: List[List[int]] = JABS_SKELETON, hidden_color: Optional[str] = None, size: Optional[int] = 1) -> p9.ggplot:
 	"""Returns a plot containing the keypoints plotted as a skeleton.
 
 	Args:
@@ -59,6 +59,7 @@ def plot_pose(pose, keypoint_mask: List[int] = [], keypoint_skeleton: List[List[
 		keypoint_mask: List of keypoint indices to remove from the plot
 		keypoint_skeleton: Keypoint links to use, default JABS
 		hidden_color: Optional. If provided, will still plot keypoints/lines but instead with the provided color
+		size: Size parameter for lines and points. Lines are scaled at half the keypoint size.
 
 	Returns:
 		Plotnine plot object with the skeleton and keypoints plotted.
@@ -80,12 +81,12 @@ def plot_pose(pose, keypoint_mask: List[int] = [], keypoint_skeleton: List[List[
 	if hidden_color:
 		if len(hidden_line_df) > 0:
 			hidden_line_df = pd.concat(hidden_line_df)
-			plot += p9.geom_line(hidden_line_df, p9.aes(x='x', y='y', group='grp'), color=hidden_color)
-		plot += p9.geom_point(hidden_keypoints, p9.aes(x='x', y='y'), color=hidden_color)
+			plot += p9.geom_line(hidden_line_df, p9.aes(x='x', y='y', group='grp'), color=hidden_color, size=size / 2)
+		plot += p9.geom_point(hidden_keypoints, p9.aes(x='x', y='y'), color=hidden_color, size=size)
 	if len(line_df) > 0:
 		line_df = pd.concat(line_df)
-		plot += p9.geom_line(line_df, p9.aes(x='x', y='y', group='grp'))
-	plot += p9.geom_point(pose_df, p9.aes(x='x', y='y'))
+		plot += p9.geom_line(line_df, p9.aes(x='x', y='y', group='grp'), size=size / 2)
+	plot += p9.geom_point(pose_df, p9.aes(x='x', y='y'), size=size)
 	plot += p9.theme_void()
 	plot += p9.theme(aspect_ratio=1.0)
 	return plot
@@ -106,11 +107,12 @@ def make_egocentric_points(pose: np.ndarray, align_keypoints: List[int] = [0, 9]
 	return transformed_keypoints
 
 
-def plot_seg(seg_data: np.ndarray) -> p9.ggplot:
+def plot_seg(seg_data: np.ndarray, size: Optional[int] = 1) -> p9.ggplot:
 	"""Plots segmentation contour on a frame.
 
 	Args:
 		seg_data: a full matrix of shape [n_contours, n_points, 2] that contains -1 padded point data
+		size: Size parameter for lines and points
 
 	Returns:
 		Plotnine plot object containing the segmentation contour.
@@ -123,7 +125,7 @@ def plot_seg(seg_data: np.ndarray) -> p9.ggplot:
 		plot_df.append(tmp_df)
 	plot_df = pd.concat(plot_df)
 	plot = p9.ggplot()
-	plot += p9.geom_segment(plot_df, p9.aes(x='x', y='y', xend='xend', yend='yend', group='idx'))
+	plot += p9.geom_segment(plot_df, p9.aes(x='x', y='y', xend='xend', yend='yend', group='idx'), size=size)
 	plot += p9.theme_void()
 	plot += p9.theme(aspect_ratio=1.0)
 	return plot
@@ -147,8 +149,9 @@ def trim_contour(contour_data: np.ndarray, default: int = -1) -> np.ndarray:
 	return contour_data[~detected_pads, :]
 
 
+size = 7.5
 egocentric_pose = make_egocentric_points(pose)
-plot_pose(egocentric_pose, []).save('JABS_Skeleton.svg')
+plot_pose(egocentric_pose, [], hidden_color='lightgray', size=size).save('JABS_Skeleton.svg')
 for subset_key, subset_list in all_keypoint_subsets.items():
 	if subset_key == 'sun_wang_paper_mars_no_tail':
 		skeleton = SUN_SKELETON
@@ -159,9 +162,9 @@ for subset_key, subset_list in all_keypoint_subsets.items():
 	else:
 		skeleton = JABS_SKELETON
 	keypoints_to_remove = [idx for key, idx in keypoint_idxs.items() if key not in subset_list]
-	plot = plot_pose(egocentric_pose, keypoints_to_remove, skeleton)
+	plot = plot_pose(egocentric_pose, keypoints_to_remove, skeleton, hidden_color='lightgray', size=size)
 	# print(plot)
 	plot.save(f'{subset_key}_Skeleton.svg')
 
 
-plot_seg(segmentation).save('Segmentation.svg')
+plot_seg(segmentation, size=size / 2).save('Segmentation.svg')
