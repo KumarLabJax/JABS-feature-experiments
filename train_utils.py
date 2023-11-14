@@ -237,7 +237,7 @@ def train_random_shuffle(train_labels: np.ndarray, train_features: pd.DataFrame,
 	return performance, feature_importances
 
 
-def split_dataset_generator(input_videos: list, percent_train: Optional[float] = None, train_file_list: Optional[str] = None, test_file_list: Optional[str] = None) -> Tuple[list, list, Optional[list]]:
+def split_dataset_generator(input_videos: list, percent_train: Optional[float] = None, train_file_list: Optional[str] = None, test_file_list: Optional[str] = None, gumbel: Optional[float] = None) -> Tuple[list, list, Optional[list]]:
 	"""Generator that splits a dataset into train/validation/test.
 
 	Args:
@@ -245,6 +245,7 @@ def split_dataset_generator(input_videos: list, percent_train: Optional[float] =
 		percent_train: percent of videos to go into the train set
 		train_file_list: Optional. If provided will split out the listed videos into the train set. Overrides percent_train
 		test_file_list: Optional. If provided will split out the listed videos into the test set. If train and test list are provided and contain the same video, it will be placed into train.
+		gumbel: Optional. If provided will sample from a gumbel distribution to preferentially sample fewer videos. Float is approximate mean of samples.
 
 	Returns:
 		tuple of (train, valid, optional[test])
@@ -274,7 +275,9 @@ def split_dataset_generator(input_videos: list, percent_train: Optional[float] =
 		remaining_videos = train_test_videos
 		# Split whatever remains if needed
 		if train_file_list is None:
-			if percent_train:
+			if gumbel:
+				rand_to_sample = int(np.clip(np.ceil(np.abs(np.random.gumbel(0, gumbel)) * len(remaining_videos))))
+			elif percent_train:
 				rand_to_sample = int(np.ciel(percent_train * len(remaining_videos)))
 			else:
 				rand_to_sample = int(np.ceil(np.random.random() * len(remaining_videos)))
