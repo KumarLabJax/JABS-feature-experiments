@@ -9,6 +9,7 @@ import numpy as np
 import argparse
 import os,sys
 from utils.writers import *
+from utils.static_objects import *
 
 # making csvs into v2 h5 files
 input_folder = '/projects/kumar-lab/choij/cvpr_2024/sturman-OFT-DLC'
@@ -53,3 +54,8 @@ for file in all_files:
     points_corners_median = np.nanmedian(points_corners, axis=0).astype(np.uint16)
     write_static_object_data(pose_file, points_corners_median, static_object='corners')
     print('wrote static object data for', pose_file)
+    # write px_per_cm into the pose files for downstream feature calculations 
+    # arena size is (45 × 45 × 40 cm [L × W × H]) according to Sturman et al
+    px_per_cm = get_px_per_cm(points_corners_median, arena_size_cm = 45)
+    write_pixel_per_cm_attr(pose_file, px_per_cm, source='calculated from 45cm and arena corner pixels in sturman et al OFT setup')
+    print('wrote px_per_cm attribute for', pose_file)
