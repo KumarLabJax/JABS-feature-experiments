@@ -8,8 +8,8 @@ import pandas as pd
 import numpy as np
 import argparse
 import os,sys
-from utils.writers import *
-from utils.static_objects import *
+from utils.writers import adjust_pose_version, write_static_object_data, write_pixel_per_cm_attr
+from utils.static_objects import get_px_per_cm
 
 # making csvs into v2 h5 files
 input_folder = '/projects/kumar-lab/choij/cvpr_2024/sturman-OFT-DLC'
