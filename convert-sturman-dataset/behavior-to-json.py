@@ -22,7 +22,7 @@ def time_to_frames(time_in_seconds):
 
     Returns: int: Time in frames
     '''
-    time_in_frames = int(time_in_seconds * 25)
+    time_in_frames = int((time_in_seconds * 25 + 0.5)) # to make sure rounding works properly
     return time_in_frames
 
 
