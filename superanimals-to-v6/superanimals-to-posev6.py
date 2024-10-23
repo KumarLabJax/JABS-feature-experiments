@@ -1,0 +1,156 @@
+# Script to convert SuperAnimals output h5 files to posev6 h5 files
+
+# run this script using the following container for the adjust_pose_version() function: 
+# /projects/kumar-lab/multimouse-pipeline/deployment-runtime-RHEL9_2024-08-20.sif
+import h5py
+import pandas as pd
+import numpy as np
+import argparse
+import os,sys
+from utils.writers import adjust_pose_version
+
+
+import pandas as pd
+
+def map_keypoints_to_df(keypoints):
+    """
+    Map the keypoints array to a DataFrame format with frame, keypoint, pos_x, pos_y, and probability.
+    Args:
+        keypoints (np.ndarray): Numpy array containing keypoints data.
+    Returns:
+        pd.DataFrame: DataFrame with columns ['frame', 'keypoint', 'pos_x', 'pos_y', 'probability'].
+    """
+    num_frames = keypoints.shape[0]  # Number of frames
+    num_keypoints = 27  # Assuming 27 keypoints in the dataset
+    keypoint_columns = ['pos_x', 'pos_y', 'probability']
+    # List to hold data
+    data = []
+    # Iterate over frames
+    for frame_idx in range(num_frames):
+        # For each keypoint in the frame
+        for kp_idx in range(num_keypoints):
+            keypoint_name = f'keypoint_{kp_idx}'
+            # Extract x, y, and likelihood for the current keypoint
+            x = keypoints[frame_idx, kp_idx * 3]  # x-coordinate
+            y = keypoints[frame_idx, kp_idx * 3 + 1]  # y-coordinate
+            likelihood = keypoints[frame_idx, kp_idx * 3 + 2]  # likelihood
+            # Add the keypoint data to the list
+            data.append([frame_idx, keypoint_name, x, y, likelihood])
+    # Create DataFrame
+    df = pd.DataFrame(data, columns=['frame', 'keypoint', 'pos_x', 'pos_y', 'probability'])
+    return df
+
+
+def filter_keypoints_ofa(df, keypoints_of_interest):
+    """
+    Filter the DataFrame to include only keypoints that are present in the list of keypoints of interest.
+    Args:
+        df (pd.DataFrame): DataFrame containing keypoint data with columns 'keypoint', 'pos_x', and 'pos_y'.
+        keypoints_of_interest (list or set): List or set of keypoints to keep.
+    Returns:
+        pd.DataFrame: Filtered DataFrame containing only the specified keypoints.
+    """
+    filtered_df = df[df['keypoint'].isin(keypoints_of_interest)]
+    filtered_df_sorted = filtered_df.sort_values(by=['frame', 'keypoint', 'probability'], ascending=[True, True, False])
+    final_filtered_df_sorted = filtered_df_sorted.drop_duplicates(subset=['frame', 'keypoint'], keep='first')
+    return final_filtered_df_sorted
+
+
+def rename_ofa_predictions(df, keypoint_rename_mapping):
+    """
+    Rename keypoints in the DataFrame according to the specified mapping.
+    Args:
+        df (pd.DataFrame): DataFrame containing keypoint data with columns 'keypoint', 'pos_x', and 'pos_y'.
+    Returns:
+        pd.DataFrame: DataFrame with keypoints renamed according to the mapping.
+    """
+    # Ensure 'keypoint' column is in the DataFrame
+    if 'keypoint' not in df.columns:
+        raise ValueError("The DataFrame must contain a 'keypoint' column.")
+    # Rename the keypoints according to the mapping
+    df['keypoint'] = df['keypoint'].map(keypoint_rename_mapping).fillna(df['keypoint'])
+    # Extract the numerical part of the keypoint and create a new column for sorting
+    df['keypoint_numeric'] = df['keypoint'].str.extract(r'(\d+)', expand=False).astype(int)
+    # Sort by 'frame' and numerical order of 'keypoint_numeric'
+    df = df.sort_values(by=['frame', 'keypoint_numeric'])
+    # Optionally, drop the helper 'keypoint_numeric' column
+    df = df.drop(columns=['keypoint_numeric'])
+    return df
+
+
+def extract_and_combine_keypoints(df):
+    """
+    Extract and reorder the x, y, and likelihood values for keypoints, 
+    and combine x, y into (x, y) pairs.
+
+    Args:
+        df (pd.DataFrame): DataFrame containing keypoint data with 'pos_x', 'pos_y', 'likelihood', and 'keypoint'.
+        indices_to_keep_kpt (list): Indices of keypoints to keep.
+
+    Returns:
+        points (np.ndarray): Array of shape (n_frames, n_keypoints, 2) with (x, y) pairs for keypoints.
+        likelihood_reordered (np.ndarray): Array of likelihoods reordered based on keypoints of interest.
+    """
+    # Extract x, y, and likelihood values from the DataFrame
+    x_values = df.pivot(index='frame', columns='keypoint', values='pos_x').values
+    y_values = df.pivot(index='frame', columns='keypoint', values='pos_y').values
+    likelihoods = df.pivot(index='frame', columns='keypoint', values='probability').values
+    # Round the values and reorder based on the keypoints of interest
+    x_values_rounded = np.round(x_values.astype(float)).astype(np.uint16)
+    y_values_rounded = np.round(y_values.astype(float)).astype(np.uint16)
+    likelihoods_rounded = np.round(likelihoods.astype(float), decimals=6).astype(np.float32)
+    # Reorder keypoints by indices_to_keep_kpt
+    # Combine x and y into (x, y) pairs for keypoints
+    points_xy = np.stack((x_values_rounded, y_values_rounded), axis=-1)
+    return points_xy, likelihoods_rounded
+
+
+# Keypoints of interest to filter first
+keypoints_of_interest = ['keypoint_0','keypoint_1', 'keypoint_2', 'keypoint_7', 'keypoint_19', 'keypoint_22', 'keypoint_8', 'keypoint_21', 'keypoint_24', 'keypoint_13', 'keypoint_16', 'keypoint_18']
+
+
+# Define the keypoint renaming mapping
+keypoint_rename_mapping = {
+    'keypoint_0': 'keypoint_0',  # No change
+    'keypoint_1': 'keypoint_1',  # No change
+    'keypoint_2': 'keypoint_2',  # No change
+    'keypoint_7': 'keypoint_3',
+    'keypoint_19': 'keypoint_4',
+    'keypoint_22': 'keypoint_5',
+    'keypoint_8': 'keypoint_6',
+    'keypoint_21': 'keypoint_7',
+    'keypoint_24': 'keypoint_8',
+    'keypoint_13': 'keypoint_9',
+    'keypoint_16': 'keypoint_10',
+    'keypoint_18': 'keypoint_11'
+}
+
+
+
+
+# making csvs into v2 h5 files
+input_folder = '/projects/kumar-lab/choij/cvpr_2024/superanimals/superanimal_test_videos'
+all_files = [input_folder + '/' + x for x in os.listdir(input_folder) if os.path.splitext(x)[1] == '.h5']
+output_folder = '/projects/kumar-lab/choij/cvpr_2024/superanimals/superanimals-h5/'
+for file in all_files:
+    test_pose_file = h5py.File(file, 'r')
+    keypoints = test_pose_file['df_with_missing']['block0_values'] # the actual keypoint values are in ['block0_values']. This isn't really documented anywhere online, I just looked through each of the keys to find the one that contained the keypoint values
+    df = map_keypoints_to_df(keypoints)
+    filtered_df = filter_keypoints_ofa(df, keypoints_of_interest)
+    final_df = rename_ofa_predictions(filtered_df, keypoint_rename_mapping)
+    version = 6
+    points, likelihood_reordered = extract_and_combine_keypoints(final_df)
+    base_filename = os.path.splitext(os.path.basename(file))[0]
+    # write to h5 the v2 file (TO BE CONVERTED TO V6 IN NEXT STEP)
+    pose_file = output_folder + str(base_filename) + '_pose_est_v6.h5'
+    with h5py.File(pose_file, 'a') as h5_file:
+        h5_file.create_dataset('poseest/points', data=points)
+        h5_file.create_dataset('poseest/confidence', data=likelihood_reordered)
+        h5_file.close()
+    # upgrading v2 to v6
+    # this does not change the file name
+    version = 6
+    adjust_pose_version(pose_file, version)
+
+
+
