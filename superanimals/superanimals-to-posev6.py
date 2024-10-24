@@ -7,10 +7,8 @@ import pandas as pd
 import numpy as np
 import argparse
 import os,sys
+import re
 from utils.writers import adjust_pose_version
-
-
-import pandas as pd
 
 def map_keypoints_to_df(keypoints):
     """
@@ -105,12 +103,17 @@ def extract_and_combine_keypoints(df):
     return points_xy, likelihoods_rounded
 
 
+def create_directory_if_not_exists(directory):
+    """Creates a directory if it does not exist."""
+    if not os.path.exists(directory):
+        os.makedirs(directory)
+
 # Keypoints of interest to filter first
-keypoints_of_interest = ['keypoint_0','keypoint_1', 'keypoint_2', 'keypoint_7', 'keypoint_19', 'keypoint_22', 'keypoint_8', 'keypoint_21', 'keypoint_24', 'keypoint_13', 'keypoint_16', 'keypoint_18']
+KEYPOINTS_OF_INTEREST = ['keypoint_0','keypoint_1', 'keypoint_2', 'keypoint_7', 'keypoint_19', 'keypoint_22', 'keypoint_8', 'keypoint_21', 'keypoint_24', 'keypoint_13', 'keypoint_16', 'keypoint_18']
 
 
 # Define the keypoint renaming mapping
-keypoint_rename_mapping = {
+KEYPOINT_RENAME_MAPPING = {
     'keypoint_0': 'keypoint_0',  # No change
     'keypoint_1': 'keypoint_1',  # No change
     'keypoint_2': 'keypoint_2',  # No change
@@ -126,21 +129,26 @@ keypoint_rename_mapping = {
 }
 
 
-
-
-# making csvs into v2 h5 files
-input_folder = '/projects/kumar-lab/choij/cvpr_2024/superanimals/superanimal_test_videos'
-all_files = [input_folder + '/' + x for x in os.listdir(input_folder) if os.path.splitext(x)[1] == '.h5']
-output_folder = '/projects/kumar-lab/choij/cvpr_2024/superanimals/superanimals-h5/'
-for file in all_files:
+def main(argv):
+    parser = argparse.ArgumentParser(description='Convert SuperAnimals output h5 files to posev6 h5 files')
+    parser.add_argument('--file_path', help='Path to the output h5 file', required=True)
+    args = parser.parse_args()
+    # all_files = [args.input_file + '/' + x for x in os.listdir(args.input_file) if os.path.splitext(x)[1] == '.h5']
+    input_file_dir = os.path.dirname(args.file_path)
+    output_folder = os.path.join(input_file_dir, 'posev6/')
+    create_directory_if_not_exists(output_folder)
+    # for file in all_files:
+    video_file = args.file_path
+    file = re.sub(".avi", "DLC_snapshot-200000.h5", video_file)
     test_pose_file = h5py.File(file, 'r')
     keypoints = test_pose_file['df_with_missing']['block0_values'] # the actual keypoint values are in ['block0_values']. This isn't really documented anywhere online, I just looked through each of the keys to find the one that contained the keypoint values
     df = map_keypoints_to_df(keypoints)
-    filtered_df = filter_keypoints_ofa(df, keypoints_of_interest)
-    final_df = rename_ofa_predictions(filtered_df, keypoint_rename_mapping)
+    filtered_df = filter_keypoints_ofa(df, KEYPOINTS_OF_INTEREST)
+    final_df = rename_ofa_predictions(filtered_df, KEYPOINT_RENAME_MAPPING)
     version = 6
     points, likelihood_reordered = extract_and_combine_keypoints(final_df)
     base_filename = os.path.splitext(os.path.basename(file))[0]
+    base_filename = re.sub("DLC_snapshot-200000", "", base_filename)
     # write to h5 the v2 file (TO BE CONVERTED TO V6 IN NEXT STEP)
     pose_file = output_folder + str(base_filename) + '_pose_est_v6.h5'
     with h5py.File(pose_file, 'a') as h5_file:
@@ -153,4 +161,5 @@ for file in all_files:
     adjust_pose_version(pose_file, version)
 
 
-
+if __name__  == '__main__':
+	main(sys.argv[1:])
