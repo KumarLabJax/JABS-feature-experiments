@@ -1,6 +1,7 @@
 """Functions related to generating new window features."""
 import numpy as np
 import pandas as pd
+import h5py
 from scipy.signal import convolve
 from typing import Dict
 from feature_filtering import filter_feature_df
@@ -29,26 +30,27 @@ def pad_sliding_window(arr: np.ndarray, window: int, pad_nan: bool = True) -> np
 def append_jaaba_features_to_file(feature_filename: str, window_size: int = 16):
     """Reads in a feature file and appends JAABA-defined features to the dataframe.
 
-    JAABA features are calculated by all base features. New dataframe is written out to the same filename destructively. This will de-duplicate features before writing, but will always calculate all features.
-
     Args:
         feature_filename: File containing the features to read in.
         window_size: Window size to calculate the features. Vector size is 2*window + 1 such that example is centered.
+
+    Notes:
+        JAABA features are calculated by all per-frame feature discovered in 
     """
-    input_features = pd.read_csv(feature_filename)
-    base_features = filter_feature_df(input_features, 'base', remove_circular=True)
-
-    for cur_base_feature in base_features.keys():
-        features = base_features.loc[:, cur_base_feature].values
-        new_features = get_jaaba_features(features, window_size=window_size)
-        new_features = pd.DataFrame(new_features)
-        new_features = new_features.add_suffix(' ' + cur_base_feature)
-        input_features = pd.concat([input_features, new_features], axis=1)
-
-    # De-duplicate any columns that may have already been present
-    input_features = input_features.iloc[:, ~input_features.columns.duplicated()]
-    # Write data out
-    input_features.to_csv(feature_filename, index=False)
+    with h5py.File(feature_filename, 'a') as h5:
+        for cur_feature in h5['features/per_frame'].keys():
+            features = h5[f'features/per_frame/{cur_feature}'][...]
+            new_features = get_jaaba_features(features, window_size=window_size)
+            # Write all the new features to file
+            for jaaba_window_key, feature_vector in new_features.items():
+                # Adjust the keys to match JABS format
+                # window features are '[module] [op] [feature]'
+                module_val, feature_val = cur_feature.split(' ', 1)
+                feature_key = f'{module_val} {jaaba_window_key} {feature_val}'
+                feature_key_withpath = f'features/window/{feature_key}'
+                if feature_key_withpath in h5:
+                    del h5[feature_key_withpath]
+                h5.create_dataset(feature_key_withpath, data=feature_vector)
 
 
 def get_jaaba_features(features, window_size=16, num_harmonic=3, change_window_radii=[3, 7]):
@@ -75,16 +77,16 @@ def get_jaaba_features(features, window_size=16, num_harmonic=3, change_window_r
     for no_data_row in np.where(np.all(window_masks == False, axis=1)):
         window_masks[no_data_row] = 1
 
-    feature_dict['JAABA mean'] = np.mean(padded_window_wave, axis=1, where=window_masks)
-    feature_dict['JAABA min'] = np.min(padded_window_wave, axis=1, initial=np.max(features), where=window_masks)
-    feature_dict['JAABA max'] = np.max(padded_window_wave, axis=1, initial=np.min(features), where=window_masks)
-    feature_dict['JAABA std'] = np.std(padded_window_wave, axis=1, where=window_masks)
+    feature_dict['JAABA_mean'] = np.mean(padded_window_wave, axis=1, where=window_masks)
+    feature_dict['JAABA_min'] = np.min(padded_window_wave, axis=1, initial=np.max(features), where=window_masks)
+    feature_dict['JAABA_max'] = np.max(padded_window_wave, axis=1, initial=np.min(features), where=window_masks)
+    feature_dict['JAABA_std'] = np.std(padded_window_wave, axis=1, where=window_masks)
     w = window_size * 2 + 1
     for cur_harmonic in np.arange(num_harmonic) + 1:
         x = np.linspace(0, np.pi * cur_harmonic, w)
         cosine_func = np.cos(x) / w * (cur_harmonic + 1)
         harmonic = convolve(features, cosine_func, mode='same')
-        feature_dict[f'JAABA harmonic {cur_harmonic}'] = harmonic
+        feature_dict[f'JAABA_harmonic_{cur_harmonic}'] = harmonic
 
     for radii in change_window_radii:
         # The code uses 1 and 3, but the publication uses 3 and 7. We are going to use 3 and 7.
@@ -93,12 +95,12 @@ def get_jaaba_features(features, window_size=16, num_harmonic=3, change_window_r
         radii_means = np.mean(radii_window, axis=1, where=radii_masks)
         mean_window = pad_sliding_window(radii_means, window_size, pad_nan=False)
         change = mean_window[:, -1] - mean_window[:, 0]
-        feature_dict[f'JAABA change {radii}'] = change
+        feature_dict[f'JAABA_change_{radii}'] = change
 
-    feature_dict['JAABA diff_neighbor_mean'] = features - feature_dict['JAABA mean']
-    feature_dict['JAABA diff_neighbor_min'] = features - feature_dict['JAABA min']
-    feature_dict['JAABA diff_neighbor_max'] = features - feature_dict['JAABA max']
-    feature_dict['JAABA zscore_neighbors'] = (features - feature_dict['JAABA mean']) / feature_dict['JAABA std']
+    feature_dict['JAABA_diff_neighbor_mean'] = features - feature_dict['JAABA_mean']
+    feature_dict['JAABA_diff_neighbor_min'] = features - feature_dict['JAABA_min']
+    feature_dict['JAABA_diff_neighbor_max'] = features - feature_dict['JAABA_max']
+    feature_dict['JAABA_zscore_neighbors'] = (features - feature_dict['JAABA_mean']) / feature_dict['JAABA_std']
     # Put some effort into histogram features but they are only included in JAABA's "more" template. 
     # Unclear if JAABA runs the bin range on all data or just data in window
     # feature_dict['hist'] = np.apply_along_axis(np.histogram, 1, padded_window_wave_not_nan, bins=num_bins, density=True)
