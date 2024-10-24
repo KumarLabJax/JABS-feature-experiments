@@ -1,0 +1,15 @@
+# build like:
+#   singularity build --fakeroot cvpr_2025.sif cvpr_2025.def
+
+Bootstrap: docker
+From: python:3.10-bookworm
+
+%files
+    ../ /JABS-feature-experiments/
+
+%post
+    pip install -r /JABS-feature-experiments/vm/requirements.txt
+    export PYTHONPATH=$PYTHONPATH:/JABS-feature-experiments/
+
+%environment
+    export PYTHONPATH=$PYTHONPATH:/JABS-feature-experiments/
