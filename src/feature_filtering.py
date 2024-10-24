@@ -34,12 +34,12 @@ all_keypoint_subsets = {
     'no_nose_no_tail': ['left_ear', 'right_ear', 'base_neck', 'left_front_paw', 'right_front_paw', 'center_spine', 'left_rear_paw', 'right_rear_paw', 'base_tail'],
 }
 
-jabs_window_regex = r'(min|max|std_dev|mean|median)'
-fft_window_regex = r'(fft)'
-jaaba_window_regex = r'(jaaba)'
+jabs_window_regex = r'( min| max| std_dev| mean| median| kurtosis)'
+fft_window_regex = r'( fft| psd)'
+jaaba_window_regex = r'( JAABA)'
 # Note that window feature modifiers start at the beginning
 # and contains a space
-base_regex = r'^(?!' + '|'.join([jabs_window_regex, fft_window_regex, jaaba_window_regex]) + ')[a-z]'
+base_regex = r'/per_frame/'
 
 seg_regex = r'(hu[0-9]|[mn]u?[0-9]{2}|ellipse|perimeter|elongation|rectangularity|convexity|solidity|euler|hole_area|centroid_speed)'
 all_keypoint_regex = '|'.join(list(keypoint_regex.values()))
@@ -49,11 +49,11 @@ circular_regex = r'(angle|bearing)'
 all_feature_set_keys = ['base', 'keypoints', 'segmentation'] + list(all_keypoint_subsets.keys())
 
 
-def filter_feature_df(features: pd.DataFrame, base_group: str, window_group: Union[str, None] = 'jabs', keep: bool = True, remove_base: bool = False, remove_circular: bool = False) -> pd.DataFrame:
+def filter_feature_list(features: List, base_group: str, window_group: Union[str, None] = 'jabs', keep: bool = True, remove_base: bool = False, remove_circular: bool = False) -> List:
     """Filters a feature dataframe to only contain a subset of features.
 
     Args:
-        features: input feature dataframe with the column names as keys
+        features: list of features
         base_group: string of base features to keep
         window_group: string of window features to keep (None yields only base features)
         keep: flag to keep the subset (true) or discard it (false)
@@ -61,23 +61,22 @@ def filter_feature_df(features: pd.DataFrame, base_group: str, window_group: Uni
         remove_circular: flag to remove features that are circular. Useful for feature calculation to just drop circular features
 
     Returns:
-        dataframe with only the requested columns
+        list of feature subset based on the desired criteria
     """
-    found_features = list(features.columns)
     selected_features = []
     # Add in base features to the list
     if not remove_base:
-        selected_features = selected_features + filter_features(found_features, base_regex)
+        selected_features = selected_features + filter_features(features, base_regex)
 
     # Add in window features to the list
     if window_group is None or window_group == 'base' or base_group == 'base':
         pass
     elif window_group == 'jabs':
-        selected_features = selected_features + filter_features(found_features, '^' + jabs_window_regex)
+        selected_features = selected_features + filter_features(features, jabs_window_regex)
     elif window_group == 'fft':
-        selected_features = selected_features + filter_features(found_features, '^' + fft_window_regex)
+        selected_features = selected_features + filter_features(features, fft_window_regex)
     elif window_group == 'jaaba':
-        selected_features = selected_features + filter_features(found_features, '^' + jaaba_window_regex)
+        selected_features = selected_features + filter_features(features, jaaba_window_regex)
     else:
         raise ValueError(f'{window_group} is not a valid group key.')
 
@@ -102,11 +101,11 @@ def filter_feature_df(features: pd.DataFrame, base_group: str, window_group: Uni
 
     # Invert selection if requested
     if not keep:
-        selected_features = [x for x in found_features if x not in selected_features]
+        selected_features = [x for x in features if x not in selected_features]
 
     # Sort them to always have the same order
     selected_features = sorted(selected_features)
-    return features[selected_features]
+    return selected_features
 
 
 def filter_features(feature_list: List[str], regex: str, keep: str = True) -> List[str]:

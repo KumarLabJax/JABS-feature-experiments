@@ -3,6 +3,7 @@
 import sklearn
 import numpy as np
 import pandas as pd
+import h5py
 import os
 from typing import Tuple, List, Optional
 from importlib import import_module
@@ -10,6 +11,24 @@ _xgboost = import_module("xgboost")
 
 FEATURE_SUFFIX = 'features'
 META_SUFFIX = 'meta'
+
+
+def get_available_features(classifier: str) -> list:
+	"""Gets the list of features available in a JABS exported classifier.
+
+	Args:
+		classifier: filename of the classifier file
+
+	Returns:
+		list of h5 keys indicating the available features
+	"""
+	with h5py.File(classifier, 'r') as h5:
+		per_frame_folder = 'features/per_frame/'
+		per_frame_keys = [per_frame_folder + x for x in h5[per_frame_folder].keys()]
+		window_folder = 'features/window/'
+		window_keys = [window_folder + x for x in h5[window_folder].keys()]
+
+	return per_frame_keys + window_keys
 
 
 def get_available_annotations(folder: str) -> list:
