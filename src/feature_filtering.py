@@ -1,6 +1,5 @@
 """Creates a dictionary with each keypoint as a key, and the features associated with that keypoint as the values.""" 
 
-import pandas as pd
 import re
 from typing import List, Union
 
@@ -36,7 +35,8 @@ all_keypoint_subsets = {
 
 jabs_window_regex = r'( min| max| std_dev| mean| median| kurtosis)'
 fft_window_regex = r'( fft| psd)'
-jaaba_window_regex = r'( JAABA)'
+jabs_and_fft_window_regex = r'( min| max| std_dev| mean| median| kurtosis| fft| psd)'
+jaaba_window_regex = r'( jaaba)'
 # Note that window feature modifiers start at the beginning
 # and contains a space
 base_regex = r'/per_frame/'
@@ -75,13 +75,17 @@ def filter_feature_list(features: List, base_group: str, window_group: Union[str
         selected_features = selected_features + filter_features(features, jabs_window_regex)
     elif window_group == 'fft':
         selected_features = selected_features + filter_features(features, fft_window_regex)
+    elif window_group == 'jabs_and_fft':
+        selected_features = selected_features + filter_features(features, jabs_and_fft_window_regex)
     elif window_group == 'jaaba':
         selected_features = selected_features + filter_features(features, jaaba_window_regex)
+    elif window_group == 'all':
+        selected_features = selected_features + filter_features(features, '/window/')
     else:
         raise ValueError(f'{window_group} is not a valid group key.')
 
     # Select base groups from currently selected features
-    if base_group == 'base':
+    if base_group == 'base' or base_group == 'all':
         pass
     elif base_group == 'keypoints':
         selected_features = filter_features(selected_features, all_keypoint_regex)
