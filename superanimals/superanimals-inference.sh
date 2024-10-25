@@ -13,7 +13,6 @@ DEPLOYMENT_IMAGE=/projects/kumar-lab/multimouse-pipeline/deployment-runtime-RHEL
 INFERENCE_SCRIPT=/projects/kumar-lab/choij/cvpr_2024/superanimals/superanimals-inference.py
 POSEV6_SCRIPT=/projects/kumar-lab/choij/cvpr_2024/superanimals/superanimals-to-posev6.py
 
-
 if [[ -z "${SLURM_JOB_ID}" ]]
 then
     # The script is being run from command line. We should do a self-submit as an array job

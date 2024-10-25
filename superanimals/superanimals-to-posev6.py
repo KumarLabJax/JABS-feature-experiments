@@ -1,7 +1,7 @@
 # Script to convert SuperAnimals output h5 files to posev6 h5 files
 
-# run this script using the following container for the adjust_pose_version() function: 
-# /projects/kumar-lab/multimouse-pipeline/deployment-runtime-RHEL9_2024-08-20.sif
+# run this script using the following container (originally from the runtime repository, but this one is a specialized container that adds pytables) for the adjust_pose_version() function: 
+# /projects/kumar-lab/choij/cvpr_2024/superanimals/deployment-runtime-RHEL9-pytables_2024-10-25.sif
 import h5py
 import pandas as pd
 import numpy as np
@@ -66,14 +66,15 @@ def rename_ofa_predictions(df, keypoint_rename_mapping):
     if 'keypoint' not in df.columns:
         raise ValueError("The DataFrame must contain a 'keypoint' column.")
     # Rename the keypoints according to the mapping
-    df['keypoint'] = df['keypoint'].map(keypoint_rename_mapping).fillna(df['keypoint'])
+    df_final = df.copy()
+    df_final['keypoint'] = df['keypoint'].map(keypoint_rename_mapping).fillna(df['keypoint'])
     # Extract the numerical part of the keypoint and create a new column for sorting
-    df['keypoint_numeric'] = df['keypoint'].str.extract(r'(\d+)', expand=False).astype(int)
+    df_final['keypoint_numeric'] = df_final['keypoint'].str.extract(r'(\d+)', expand=False).astype(int)
     # Sort by 'frame' and numerical order of 'keypoint_numeric'
-    df = df.sort_values(by=['frame', 'keypoint_numeric'])
+    df_final = df_final.sort_values(by=['frame', 'keypoint_numeric'])
     # Optionally, drop the helper 'keypoint_numeric' column
-    df = df.drop(columns=['keypoint_numeric'])
-    return df
+    df_final = df_final.drop(columns=['keypoint_numeric'])
+    return df_final
 
 
 def extract_and_combine_keypoints(df):
@@ -93,14 +94,15 @@ def extract_and_combine_keypoints(df):
     x_values = df.pivot(index='frame', columns='keypoint', values='pos_x').values
     y_values = df.pivot(index='frame', columns='keypoint', values='pos_y').values
     likelihoods = df.pivot(index='frame', columns='keypoint', values='probability').values
-    # Round the values and reorder based on the keypoints of interest
+    # Round the value
     x_values_rounded = np.round(x_values.astype(float)).astype(np.uint16)
     y_values_rounded = np.round(y_values.astype(float)).astype(np.uint16)
     likelihoods_rounded = np.round(likelihoods.astype(float), decimals=6).astype(np.float32)
-    # Reorder keypoints by indices_to_keep_kpt
     # Combine x and y into (x, y) pairs for keypoints
     points_xy = np.stack((x_values_rounded, y_values_rounded), axis=-1)
-    return points_xy, likelihoods_rounded
+    points = np.flip(points_xy, axis=-1)
+    points = np.roll(points, 1, axis=-2)
+    return points, likelihoods_rounded
 
 
 def create_directory_if_not_exists(directory):
@@ -111,21 +113,21 @@ def create_directory_if_not_exists(directory):
 # Keypoints of interest to filter first
 KEYPOINTS_OF_INTEREST = ['keypoint_0','keypoint_1', 'keypoint_2', 'keypoint_7', 'keypoint_19', 'keypoint_22', 'keypoint_8', 'keypoint_21', 'keypoint_24', 'keypoint_13', 'keypoint_16', 'keypoint_18']
 
-
 # Define the keypoint renaming mapping
+# superanimals keypoint order : our keypoint order
 KEYPOINT_RENAME_MAPPING = {
-    'keypoint_0': 'keypoint_0',  # No change
-    'keypoint_1': 'keypoint_1',  # No change
-    'keypoint_2': 'keypoint_2',  # No change
-    'keypoint_7': 'keypoint_3',
-    'keypoint_19': 'keypoint_4',
-    'keypoint_22': 'keypoint_5',
-    'keypoint_8': 'keypoint_6',
-    'keypoint_21': 'keypoint_7',
-    'keypoint_24': 'keypoint_8',
-    'keypoint_13': 'keypoint_9',
-    'keypoint_16': 'keypoint_10',
-    'keypoint_18': 'keypoint_11'
+    'keypoint_0': 'keypoint_0',     # nose              : nose
+    'keypoint_1': 'keypoint_1',     # left ear          : left ear
+    'keypoint_2': 'keypoint_2',     # right ear         : right ear
+    'keypoint_7': 'keypoint_3',     # neck              : base neck
+    'keypoint_19': 'keypoint_4',    # left shoulder     : left front paw
+    'keypoint_22': 'keypoint_5',    # right shoulder    : right front paw
+    'keypoint_8': 'keypoint_6',     # mid back          : center spine
+    'keypoint_21': 'keypoint_7',    # left hip          : left rear paw
+    'keypoint_24': 'keypoint_8',    # right hip         : right rear paw
+    'keypoint_13': 'keypoint_9',    # tail base         : base tail
+    'keypoint_16': 'keypoint_10',   # tail3             : mid tail
+    'keypoint_18': 'keypoint_11'    # tail5             : tip tail
 }
 
 
@@ -139,7 +141,10 @@ def main(argv):
     create_directory_if_not_exists(output_folder)
     # for file in all_files:
     video_file = args.file_path
-    file = re.sub(".avi", "DLC_snapshot-200000.h5", video_file)
+    base_filename = os.path.splitext(os.path.basename(video_file))[0]
+    h5_file_name = base_filename + '_pose_est_v6.h5'
+    h5_file_path = os.path.join(output_folder, h5_file_name)
+    file = os.path.join(input_file_dir, base_filename + 'DLC_snapshot-200000.h5')
     test_pose_file = h5py.File(file, 'r')
     keypoints = test_pose_file['df_with_missing']['block0_values'] # the actual keypoint values are in ['block0_values']. This isn't really documented anywhere online, I just looked through each of the keys to find the one that contained the keypoint values
     df = map_keypoints_to_df(keypoints)
