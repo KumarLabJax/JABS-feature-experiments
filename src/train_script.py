@@ -56,21 +56,38 @@ def classifier_performance_training(training_file: Path, filter_set: str, window
 	return performance
 
 
+def write_performance(file: Path, df: pd.DataFrame):
+	"""Write the performance data out to a file.
+
+	Args:
+		file: file to write the data out to
+		df: performance dataframe to write out
+
+	Notes:
+		This is a lazy wrapper to apopend to existing files (assuming the header is present)
+	"""
+	if not os.path.exists(file):
+		df.to_csv(file, mode='w', index=False, header=True)
+	else:
+		df.to_csv(file, mode='a', index=False, header=False)
+
+
 def main(argv):
 	parser = argparse.ArgumentParser(description='Script that reports classifier performance for a classifier based on feature subsets.')
 	parser.add_argument('--feature_set', help='Feature set to use for training', type=str, default=['keypoints'], choices=all_feature_set_keys, nargs='+')
 	parser.add_argument('--window_set', help='Window feature set to train with', type=str, default=['jabs'], choices=['jabs', 'fft', 'jabs_and_fft', 'jaaba', 'base'], nargs='+')
 	parser.add_argument('--training_dataset', help='JABS exported training dataset', required=True)
 	parser.add_argument('--test_file', help='File containing rows indicating the test dataset', default='validation_videos.csv')
-	parser.add_argument('--split_dir', help='Folder to save the train splits into', default='training_split_lists/')
 	parser.add_argument('--max_train_count', help='Maximum number of allowable videos to place into the training set (reduces RAM)', default=np.inf, type=float)
 	parser.add_argument('--seed', help='Random seed to use when training', default=0xC0FFEE, type=int)
 	parser.add_argument('--out_results', help='Output results file', required=True)
 	#
 	args = parser.parse_args()
+	validation_videos = np.loadtxt(args.test_file, dtype=str)
 	for feature_set in args.feature_set:
 		for window_set in args.window_set:
-			classifier_performance_training(args, feature_set, window_set)
+			performance = classifier_performance_training(args.training_dataset, feature_set, window_set, validation_videos)
+			write_performance(args.out_results, performance)
 	# Report the usage for this run
 	print(getrusage(RUSAGE_SELF))
 
