@@ -4,16 +4,16 @@ import re
 from typing import List, Union
 
 keypoint_regex = {
-    'nose': r'nose|centroid_velocity',
-    'left_ear': r'left[ _]ear|centroid_velocity',
-    'right_ear': r'right[ _]ear|centroid_velocity',
+    'nose': r'nose|centroid_velocity|angular_velocity',
+    'left_ear': r'left[ _]ear|centroid_velocity|angular_velocity',
+    'right_ear': r'right[ _]ear|centroid_velocity|angular_velocity',
     'base_neck': r'base[ _]neck',
-    'left_front_paw': r'left[ _]front[ _]paw|centroid_velocity',
-    'right_front_paw': r'right[ _]front[ _]paw|centroid_velocity',
+    'left_front_paw': r'left[ _]front[ _]paw|centroid_velocity|angular_velocity',
+    'right_front_paw': r'right[ _]front[ _]paw|centroid_velocity|angular_velocity',
     'center_spine': r'center[ _]spine',
-    'left_rear_paw': r'left[ _]rear[ _]paw|centroid_velocity',
-    'right_rear_paw': r'right[ _]rear[ _]paw|centroid_velocity',
-    'base_tail': r'base[ _]tail|centroid_velocity',
+    'left_rear_paw': r'left[ _]rear[ _]paw|centroid_velocity|angular_velocity',
+    'right_rear_paw': r'right[ _]rear[ _]paw|centroid_velocity|angular_velocity',
+    'base_tail': r'base[ _]tail|centroid_velocity|angular_velocity',
     'mid_tail': r'mid[ _]tail',
     'tip_tail': r'tip[ _]tail',
 }
