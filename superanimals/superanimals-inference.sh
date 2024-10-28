@@ -9,7 +9,7 @@
 #SBATCH --mem=32G
 
 
-DEPLOYMENT_IMAGE=/projects/kumar-lab/multimouse-pipeline/deployment-runtime-RHEL9_2024-08-20.sif
+DEPLOYMENT_IMAGE=/projects/kumar-lab/choij/cvpr_2024/superanimals/deployment-runtime-RHEL9-pytables_2024-10-25.sif
 INFERENCE_SCRIPT=/projects/kumar-lab/choij/cvpr_2024/superanimals/superanimals-inference.py
 POSEV6_SCRIPT=/projects/kumar-lab/choij/cvpr_2024/superanimals/superanimals-to-posev6.py
 
