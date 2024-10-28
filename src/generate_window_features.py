@@ -1,10 +1,7 @@
 """Functions related to generating new window features."""
 import numpy as np
-import pandas as pd
 import h5py
 from scipy.signal import convolve
-from typing import Dict
-from feature_filtering import filter_feature_df
 import argparse
 import sys
 
