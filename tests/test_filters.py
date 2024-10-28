@@ -70,7 +70,7 @@ class TestDataset(unittest.TestCase):
 
 			filtered = len(filter_feature_list(original_features, base_set, 'jaaba'))
 			# JAABA features add 13 window features per non-circular base
-			print(f'{filtered} == {unfiltered_nc} * 14 + {circular_count} * 1 ({unfiltered_nc * (1 + 13) + circular_count * (1)})')
+			# print(f'{base_set}, JAABA: {filtered} == {unfiltered_nc} * 14 + {circular_count} * 1 ({unfiltered_nc * (1 + 13) + circular_count * (1)})')
 			assert filtered == unfiltered_nc * (1 + 13) + circular_count * (1)
 
 	def test_filter_default(self):
@@ -91,7 +91,7 @@ class TestDataset(unittest.TestCase):
 			filtered = len(filter_feature_list(original_features, base_set, 'jabs'))
 			# JABS features add 7 window features per non-circular base
 			# and 2 window features per circular base
-			print(f'{filtered} == {unfiltered_nc} * 8 + {circular_count} * 3 ({unfiltered_nc * (1 + 7) + circular_count * (1 + 2)})')
+			print(f'{base_set}, JABS: {filtered} == {unfiltered_nc} * 8 + {circular_count} * 3 ({unfiltered_nc * (1 + 7) + circular_count * (1 + 2)})')
 			assert filtered == unfiltered_nc * (1 + 7) + circular_count * (1 + 2)
 
 			filtered = len(filter_feature_list(original_features, base_set, 'fft'))

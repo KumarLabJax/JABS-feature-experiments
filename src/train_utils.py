@@ -57,6 +57,9 @@ class TrainingDataset:
 			per_frame_keys = [per_frame_folder + x for x in h5[per_frame_folder].keys()]
 			window_folder = 'features/window/'
 			window_keys = [window_folder + x for x in h5[window_folder].keys()]
+			# Remove the features that should be removed from JABS
+			per_frame_keys = [x for x in per_frame_keys if 'point_mask' not in x]
+			window_keys = [x for x in window_keys if 'point_mask' not in x]
 
 		self._features = per_frame_keys + window_keys
 		self._feature_set = 'all'

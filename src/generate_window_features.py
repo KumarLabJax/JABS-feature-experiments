@@ -2,8 +2,10 @@
 import numpy as np
 import h5py
 from scipy.signal import convolve
+from .feature_filtering import filter_feature_list
 import argparse
 import sys
+import re
 
 
 def pad_sliding_window(arr: np.ndarray, window: int, pad_nan: bool = True) -> np.ndarray:
@@ -35,7 +37,10 @@ def append_jaaba_features_to_file(feature_filename: str, window_size: int = 16):
         JAABA features are calculated by all per-frame feature discovered in 
     """
     with h5py.File(feature_filename, 'a') as h5:
-        for cur_feature in h5['features/per_frame'].keys():
+        all_features = ['features/per_frame/' + x for x in h5['features/per_frame'].keys()]
+        features_to_calculate = filter_feature_list(all_features, 'base', remove_circular=True)
+        features_to_calculate = [re.sub('features/per_frame/', '', x) for x in features_to_calculate]
+        for cur_feature in features_to_calculate:
             features = h5[f'features/per_frame/{cur_feature}'][...]
             new_features = get_jaaba_features(features, window_size=window_size)
             # Write all the new features to file
