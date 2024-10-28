@@ -8,6 +8,21 @@ import re
 
 
 def get_evals_from_file(filename):
+	"""Loads performance data from grooming paper scaling experiments.
+
+	Args:
+		filename: file to read in performance
+
+	Returns:
+		dictionary of performance metrics
+
+	Notes:
+		This file format was only used internally in the grooming paper.
+		The data contained prediction data for every frame in the validation dataset for different subsets.
+		2 unlabeled columns were:
+			1. gt label
+			2. raw prediction
+	"""
 	data = np.loadtxt(filename, delimiter=',')
 	gt_labels = data[:, 0]
 	pred_prob = data[:, 1]
@@ -22,8 +37,13 @@ def get_evals_from_file(filename):
 	return eval_metrics
 
 
+# Directory is from "TrainSetScaling folder" from the grooming paper.
 files = np.array([x for x in os.listdir('.') if os.path.splitext(x)[1] == '.csv' and re.search('_meancons', x)])
-# Remove training inference
+# Remove performance on training dataset file
 files = files[files != 'TrainingInference_meancons.csv']
 results = pd.concat([pd.DataFrame(get_evals_from_file(x), index=[0]) for x in files])
-results['train_label_size'] = np.array([float(re.search('[0-9]+k', x).group()[:-1])*1000 if re.search('[0-9]+k', x) else 2181790 for x in results['instance'].values]).astype(int)
+# Dataset size are approximate and embedded in the filename.
+# Only one without a size in filename is "Full", indicating the full training dataset
+results['train_label_size'] = np.array([float(re.search('[0-9]+k', x).group()[:-1]) * 1000 if re.search('[0-9]+k', x) else 2181790 for x in results['instance'].values]).astype(int)
+results['filter_set'] = 'cnn'
+results.to_csv('scaling_results_cnn.csv', index=False)
