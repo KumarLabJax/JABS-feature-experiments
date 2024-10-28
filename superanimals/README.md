@@ -22,7 +22,17 @@ Install additional dependencies from `superanimals-requirements.txt`:
 pip install -r superanimals-requirements.txt
 ```
 
-### 3. Run the Pipeline
+
+### 3. Requirements to run pipeline
+
+Reqruiements to run the pipeline are a folder with all the videos to be inferred on. Generate a batch file using a find command
+
+```bash
+find . -name '*.avi' > batch_file.txt
+```
+
+
+### 4. Run the Pipeline
 
 Run the pipeline by executing the following command. Replace `/path/to/batch/file.txt` with the path to your batch file:
 
@@ -32,7 +42,7 @@ Run the pipeline by executing the following command. Replace `/path/to/batch/fil
 
 This will generate `posev6` files in a subfolder within the output directory.
 
-### 4. Post-Processing
+### 5. Post-Processing
 
 After running the pipeline:
 
