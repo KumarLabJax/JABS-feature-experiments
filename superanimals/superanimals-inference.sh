@@ -8,7 +8,7 @@
 #SBATCH --cpus-per-task=30
 #SBATCH --mem=32G
 
-
+# This is the deployment image with pytables added for reading in the h5 files using multi-indexing
 DEPLOYMENT_IMAGE=/projects/kumar-lab/choij/cvpr_2024/superanimals/deployment-runtime-RHEL9-pytables_2024-10-25.sif
 INFERENCE_SCRIPT=/projects/kumar-lab/choij/cvpr_2024/superanimals/superanimals-inference.py
 POSEV6_SCRIPT=/projects/kumar-lab/choij/cvpr_2024/superanimals/superanimals-to-posev6.py

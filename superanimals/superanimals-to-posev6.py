@@ -29,7 +29,6 @@ def main(argv):
     parser = argparse.ArgumentParser(description='Convert SuperAnimals output h5 files to posev6 h5 files')
     parser.add_argument('--file_path', help='Path to the output h5 file', required=True)
     args = parser.parse_args()
-    # all_files = [args.input_file + '/' + x for x in os.listdir(args.input_file) if os.path.splitext(x)[1] == '.h5']
     # Set up input and output paths
     input_file_dir = os.path.dirname(args.file_path)
     output_folder = os.path.join(input_file_dir, 'posev6')
@@ -49,16 +48,16 @@ def main(argv):
             likelihoods.append(kp_data[:, 2:3])   # likelihood
     # Stack points and likelihoods for output
     points = np.hstack(points).reshape([-1, len(KEYPOINT_ORDER), 2]) # reshape is necessary since the hstack flattens the array
-    points = np.flip(points, axis=-1)
+    points = np.flip(points, axis=-1) # flipping since JABS posev6 needs (y,x) order..
     likelihoods = np.hstack(likelihoods)
-    # Clean up filename
+    # Clean up filename (removing DLC_snapshot-200000 string) to keep consistent with posev6 naming
     base_filename = re.sub("DLC_snapshot-200000", "", base_filename)
     pose_file = os.path.join(output_folder, f"{base_filename}_pose_est_v6.h5")
-    # Write data to new H5 file with version adjustment
+    # Write data to new H5 file in posev2 format
     with h5py.File(pose_file, 'a') as h5_file:
         h5_file.create_dataset('poseest/points', data=points)
         h5_file.create_dataset('poseest/confidence', data=likelihoods)
-    # Adjust file version to 6
+    # This will upgrade the pose file to v2-->v6
     adjust_pose_version(pose_file, version=6)
 
 
