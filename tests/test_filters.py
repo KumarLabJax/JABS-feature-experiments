@@ -72,12 +72,13 @@ class TestDataset(unittest.TestCase):
 			# FFT features add 14 window features per non-circular base
 			assert filtered == unfiltered_nc * (1 + 14) + circular_count * (1)
 
-			# filtered = len(filter_feature_list(original_features, base_set, 'jaaba'))
-			# # JAABA adds 13 window features
-			# assert filtered == unfiltered_nc * (1 + 13) + circular_count * (1)
+			filtered = len(filter_feature_list(original_features, base_set, 'jaaba'))
+			# JAABA adds 13 window features
+			assert filtered == unfiltered_nc * (1 + 13) + circular_count * (1)
 
 			filtered = len(filter_feature_list(original_features, base_set, 'jabs_and_fft'))
 			assert filtered == unfiltered_nc * (1 + 6 + 14) + circular_count * (1 + 2)
+
 
 if __name__ == '__main__':
 	unittest.main()
