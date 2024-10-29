@@ -4,19 +4,21 @@ import re
 from typing import List, Union
 
 keypoint_regex = {
-    'nose': r'nose|centroid_velocity|angular_velocity',
-    'left_ear': r'left[ _]ear|centroid_velocity|angular_velocity',
-    'right_ear': r'right[ _]ear|centroid_velocity|angular_velocity',
-    'base_neck': r'base[ _]neck',
-    'left_front_paw': r'left[ _]front[ _]paw|centroid_velocity|angular_velocity',
-    'right_front_paw': r'right[ _]front[ _]paw|centroid_velocity|angular_velocity',
+    'nose': r'nose|centroid_velocity|corner_distances|angular_velocity|corner_bearings',
+    'left_ear': r'left[ _]ear|centroid_velocity|corner_distances|angular_velocity',
+    'right_ear': r'right[ _]ear|centroid_velocity|corner_distances|angular_velocity',
+    'base_neck': r'base[ _]neck|corner_bearings',
+    'left_front_paw': r'left[ _]front[ _]paw|centroid_velocity|corner_distances|angular_velocity',
+    'right_front_paw': r'right[ _]front[ _]paw|centroid_velocity|corner_distances|angular_velocity',
     'center_spine': r'center[ _]spine',
-    'left_rear_paw': r'left[ _]rear[ _]paw|centroid_velocity|angular_velocity',
-    'right_rear_paw': r'right[ _]rear[ _]paw|centroid_velocity|angular_velocity',
-    'base_tail': r'base[ _]tail|centroid_velocity|angular_velocity',
+    'left_rear_paw': r'left[ _]rear[ _]paw|centroid_velocity|corner_distances|angular_velocity',
+    'right_rear_paw': r'right[ _]rear[ _]paw|centroid_velocity|corner_distances|angular_velocity',
+    'base_tail': r'base[ _]tail|centroid_velocity|corner_distances|angular_velocity',
     'mid_tail': r'mid[ _]tail',
     'tip_tail': r'tip[ _]tail',
 }
+
+corner_regex = r'corner_(distances|bearings)'
 
 all_keypoint_subsets = {
     'nose_butt': ['nose', 'base_tail'],
@@ -44,7 +46,8 @@ base_regex = r'/per_frame/'
 seg_regex = r'(hu[0-9]|[mn]u?[0-9]{2}|ellipse|perimeter|elongation|rectangularity|convexity|solidity|euler|hole_area|centroid_speed)'
 all_keypoint_regex = '|'.join(list(keypoint_regex.values()))
 
-circular_regex = r'(angle|bearing)'
+# Note that although angular_velocity may suggest circular, it is not.
+circular_regex = r'(angle|bearing|centroid_velocity_dir|point_velocity_dirs)'
 
 all_feature_set_keys = ['base', 'keypoints', 'segmentation'] + list(all_keypoint_subsets.keys())
 
