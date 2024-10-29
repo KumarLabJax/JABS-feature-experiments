@@ -57,6 +57,9 @@ def main(argv):
     with h5py.File(pose_file, 'a') as h5_file:
         h5_file.create_dataset('poseest/points', data=points)
         h5_file.create_dataset('poseest/confidence', data=likelihoods)
+        # Add in attributes for tracking of where these pose files came from
+        h5_file['poseest/points'].attrs['config'] = 'superanimal_topviewmouse'
+        h5_file['poseest/points'].attrs['model'] = 'DLC_snapshot-200000'
     # This will upgrade the pose file to v2-->v6
     adjust_pose_version(pose_file, version=6)
 
