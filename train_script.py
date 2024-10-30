@@ -54,7 +54,7 @@ def classifier_performance_training(training_file: Path, filter_set: str, window
 	performance['window_set'] = window_set
 	performance['feature_count'] = len(train_features.columns)
 	performance['num_videos_used'] = len(training_dataset.training_split)
-	# performance['validation_videos'] = training_dataset.
+	performance['validation_video_group_idxs'] = ','.join([f'{x}' for x in training_dataset.validation_split])
 
 	return performance
 
