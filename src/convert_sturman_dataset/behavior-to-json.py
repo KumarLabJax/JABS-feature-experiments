@@ -59,6 +59,8 @@ def write_json(dlc_file, group, num_frames, output_dir):
     - num_frames (int): Total number of frames in the pose file
     - output_dir (str): Directory for output annotation json files
     '''
+    # video file name to put into the json
+    video_file = os.path.splitext(dlc_file)[0] + '.mp4'
     # behavior dictionaries for supported and unsupported rearing
     behavior_data = {"Supported": [], "Unsupported": []}
     # Filter out all other behavior labels (they include grooming and unnamed behaviors)
@@ -121,7 +123,7 @@ def write_json(dlc_file, group, num_frames, output_dir):
         behavior_data["Unsupported"].append(false_entry)
     # JSON file structure
     json_structure = {
-        "file": dlc_file,
+        "file": video_file,
         "num_frames": num_frames,
         "labels": {
             "0": behavior_data  # one for each behavior
