@@ -21,7 +21,7 @@ def create_directory_if_not_exists(directory):
 # Define the keypoint order to match our posev6 format order
 # this also chooses which keypoints to keep since superanimals has 27 output keypoints
 KEYPOINT_ORDER = [
-    'nose', 'left_ear', 'right_ear', 'neck', 'left_shoulder', 'right_shoulder', 'mid_back', 'left_hip', 'right_hip', 'tail_base', 'tail3', 'tail5'
+    'nose', 'left_ear', 'right_ear', 'neck', 'left_shoulder', 'right_shoulder', 'mid_back', 'left_hip', 'right_hip', 'tail_base', 'tail3', 'tail_end'
 ]
 
 
