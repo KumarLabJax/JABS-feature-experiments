@@ -1,0 +1,23 @@
+# build like:
+#   singularity build --fakeroot sam2.sif sam2.def
+
+Bootstrap: docker
+From: nvcr.io/nvidia/pytorch:24.10-py3
+
+%setup
+    mkdir -p ${SINGULARITY_ROOTFS}/sam2
+
+%post
+    apt-get -y update
+    apt-get -y install git
+    apt-get -y clean
+
+    # Clone sam2
+    git clone https://github.com/facebookresearch/sam2.git /sam2
+    cd /sam2
+    pip install -e .[notebooks]
+    cd checkpoints
+    ./download_ckpts.sh
+
+%environment
+    export PYTHONPATH=$PYTHONPATH:/sam2/sam2

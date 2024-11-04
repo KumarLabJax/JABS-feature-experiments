@@ -1,15 +1,13 @@
 """Script largely adopted from SAM2 video example notebook: https://github.com/facebookresearch/sam2/blob/main/notebooks/video_predictor_example.ipynb."""
 
 import os
-import sys
 import numpy as np
 import torch
 from plotting import plot_mask
 import cv2
 import warnings
 # sam2 is not currently installable via pip, so it needs a path to the compiled git module
-sam2_module_dir = '/media/bgeuther/Storage/TempStorage/cvpr_2024/sam2_code/sam2/'
-sys.path.append(sam2_module_dir)
+# in the singularity container it is installed and added to path under /sam2
 from sam2.build_sam import build_sam2_video_predictor
 # if using Apple MPS, fall back to CPU for unsupported ops
 os.environ["PYTORCH_ENABLE_MPS_FALLBACK"] = "1"
@@ -36,7 +34,8 @@ elif device.type == "mps":
 	)
 
 # These need to be changed based on where the models are placed
-sam2_checkpoint = sam2_module_dir + "../checkpoints/sam2.1_hiera_large.pt"
+# Container has them downloaded in /sam2/checkpoints
+sam2_checkpoint = "/sam2/checkpoints/sam2.1_hiera_large.pt"
 # For some reason, model config NEEDS to be a local path and it strips full path leading slash out
 model_cfg = "configs/sam2.1/sam2.1_hiera_l.yaml"
 
