@@ -42,19 +42,16 @@ model_cfg = "configs/sam2.1/sam2.1_hiera_l.yaml"
 predictor = build_sam2_video_predictor(model_cfg, sam2_checkpoint, device=device)
 
 # Initialize the state
-video_dir = '/media/bgeuther/Storage/classifiers/cvpr_2025/sam2/OFT_5_part.mp4'
-# video_dir = '/media/bgeuther/Storage/classifiers/cvpr_2025/sam2/LL1-B2B+2016-02-16_BG+LL1-2_NOR_M_90000.avi'
+video_dir = '/projects/kumar-lab/bgeuther/cvpr_2025/classifier-project-folders/sturman/12_01_A_190507144429DeepCut_resnet50_Blockcourse1May9shuffle1_1030000.mp4'
+
 inference_state = predictor.init_state(video_path=video_dir, offload_video_to_cpu=True)
 
 predictor.reset_state(inference_state)
-ann_frame_idx = 9  # the frame index we interact with
+ann_frame_idx = 7330  # the frame index we interact with
 ann_obj_id = 1  # give a unique id to each object we interact with (it can be any integers)
 
-# Let's add a positive click at (x, y) = (210, 350) to get started
-# OFT_5.avi annotates frame 9
-points = np.array([[454, 325]], dtype=np.float32)
-# LL1-B2B+2016-02-16_BG+LL1-2_NOR_M_90000.avi annotates frame 0
-# points = np.array([[400, 320]], dtype=np.float32)
+# Based on center spine keypoint from pose file
+points = np.array([[560, 380]], dtype=np.float32)
 # for labels, `1` means positive click and `0` means negative click
 labels = np.array([1], np.int32)
 _, out_obj_ids, out_mask_logits = predictor.add_new_points_or_box(

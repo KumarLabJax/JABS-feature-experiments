@@ -15,7 +15,17 @@ From: nvcr.io/nvidia/pytorch:24.10-py3
     # Clone sam2
     git clone https://github.com/facebookresearch/sam2.git /sam2
     cd /sam2
+    # Compile sam2
     pip install -e .[notebooks]
+    # Add in h5py for interacting with Kumar Lab pose files
+    pip install h5py
+    # Switch opencv to its headless version
+    opencv_version=$(pip show opencv-python | grep Version | cut -d ' ' -f 2)
+    pip uninstall -y opencv-python opencv
+    pip install opencv-python-headless==${opencv_version}
+    # Patch https://github.com/opencv/opencv-python/issues/884
+    sed -i -e '171d' /usr/local/lib/python3.10/dist-packages/cv2/typing/__init__.py
+    # Download the checkpoints
     cd checkpoints
     ./download_ckpts.sh
 
