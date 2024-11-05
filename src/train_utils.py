@@ -76,7 +76,7 @@ class TrainingDataset:
 				identity = h5[f'group_mapping/{cur_group}/identity'][...][0]
 				self._split_metadata[f'{cur_group}'] = {
 					'count': cur_count,
-					'video': video,
+					'video': Path(video).stem,
 					'identity': identity,
 				}
 
@@ -114,16 +114,20 @@ class TrainingDataset:
 		Args:
 			validation_videos: list of video keys to select groups
 
+		Notes:
+			Validation videos can include or exclude folders and suffixes. These need to be unique in a JABS project, so can be stripped safely.
+
 		Todo:
 			Multiple animals can exist in a video. This currently holds out all animals in a video.
 		"""
-		if not np.all(np.isin(validation_videos, np.asarray(self._all_video_names))):
+		video_stems = [Path(x).stem for x in validation_videos]
+		if not np.all(np.isin(video_stems, np.asarray(self._all_video_names))):
 			raise ValueError(f'Not all validation video filenames were matched.')
 
 		cur_train_set = []
 		cur_valid_set = []
 		for key, value in self._split_metadata.items():
-			if value['video'] in validation_videos:
+			if value['video'] in video_stems:
 				cur_valid_set.append(int(key))
 			else:
 				cur_train_set.append(int(key))
