@@ -1,0 +1,3 @@
+[submodule "submodules/mouse_tracking_runtime"]
+	path = submodules/mouse_tracking_runtime
+	url = git@github.com:KumarLabJax/mouse-tracking-runtime.git
