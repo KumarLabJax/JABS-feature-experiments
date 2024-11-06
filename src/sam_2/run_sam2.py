@@ -17,6 +17,8 @@ import sys
 from sam2.build_sam import build_sam2_video_predictor
 # if using Apple MPS, fall back to CPU for unsupported ops
 os.environ["PYTORCH_ENABLE_MPS_FALLBACK"] = "1"
+# Todo:
+# Fix the submodule importing of these functions
 # This file assumes that you're calling it from the root folder (e.g. src/sam2/run_sam2.py)
 sys.path.append('submodules/mouse_tracking_runtime/')
 from deployment_runtime.utils import prediction_saver, write_seg_data, pad_contours
@@ -127,16 +129,18 @@ def render_video(predictions: Dict, video: Path, out_video: Path):
 	in_reader.release()
 
 
-def export_seg_data(predictions: Dict, out_pose: Path):
+def export_seg_data(predictions: Dict, out_pose: Path, link_ids: bool = False):
 	"""Write the segmentation predictions out to a Kumar Lab pose_v6 file.
 
 	Args:
 		predictions: SAM2 dict of predictions
 		out_pose: file to write pose data
+		link_ids: should segmentation data written out attempt to link identities?
 	"""
 	segmentation_results = prediction_saver(dtype=np.int32, pad_value=-1)
 	seg_flag_results = prediction_saver(dtype=bool)
 
+	# Warning: This presumes that all frames were predicted. Any frames that may have been skipped for some reason won't work here.
 	frame_idxs = sorted(predictions.keys())
 	for cur_frame in frame_idxs:
 		predicted_mask = predictions[cur_frame][1]
@@ -161,7 +165,7 @@ def export_seg_data(predictions: Dict, out_pose: Path):
 	seg_flag_results.results_receiver_queue.put((None, None))
 	segmentation_matrix = segmentation_results.get_results()
 	flag_matrix = seg_flag_results.get_results()
-	write_seg_data(out_pose, segmentation_matrix, flag_matrix, 'sam2.1_hiera_large.pt', 'sam2.1_hiera_l', skip_matching=True)
+	write_seg_data(out_pose, segmentation_matrix, flag_matrix, 'sam2.1_hiera_large.pt', 'sam2.1_hiera_l', skip_matching=not link_ids)
 
 
 def main(argv):
@@ -172,6 +176,7 @@ def main(argv):
 	parser.add_argument('--out_video', help='Output video to render', default=None, type=str)
 	parser.add_argument('--out_pose', help='Output pose file to write segmentation data', default=None, type=str)
 	parser.add_argument('--sam_checkpoint', help='Checkpoint SAM2 model to use', default='/sam2/checkpoints/sam2.1_hiera_large.pt')
+	parser.add_argument('--link_ids', help='When writing the data to a pose file, will attempt to link segmentations to mouse IDs. Requires pose data to exist in the file.', default=False, action='store_true')
 	#
 	args = parser.parse_args()
 	prompts = Prompt.from_pose_file(args.pose, args.frame)
@@ -179,7 +184,7 @@ def main(argv):
 	if args.out_video is not None:
 		render_video(sam2_predictions, args.video, args.out_video)
 	if args.out_pose is not None:
-		export_seg_data(sam2_predictions, args.out_pose)
+		export_seg_data(sam2_predictions, args.out_pose, args.link_ids)
 
 
 if __name__ == '__main__':
