@@ -1,9 +1,3 @@
-"""Script for plotting precision-recall by filter set for all behaviors and keypoint subsets.
-
-singularity container: /projects/kumar-lab/multimouse-pipeline/identity-current.sif
-you can use any container that has plotnine installed
-"""
-
 import os
 import pandas as pd
 import numpy as np
@@ -74,65 +68,56 @@ for filename in os.listdir(data_folder):
 # df for plotting
 metric_df = pd.DataFrame(metric_data)
 
-# Function to create and save precision-recall plot with alpha adjustments based on top precision & recall
-def create_precision_recall_plot_with_alpha(filter_sets, group_name, behavior_order=None):
-    # filter for precision and recall metrics within filter set
-    precision_df = metric_df[(metric_df['Metric'] == 'precision') & (metric_df['Filter Set'].isin(filter_sets))]
-    recall_df = metric_df[(metric_df['Metric'] == 'recall') & (metric_df['Filter Set'].isin(filter_sets))]
+# Function to create and save precision-recall plot without segmentation and colored keypoint subsets
+def create_precision_recall_plot_colored(filter_sets, group_name, behavior_order=None):
+    # filter out 'segmentation' & precision/recall metrics
+    keypoint_sets = [fs for fs in filter_sets if fs != 'segmentation']
+    precision_df = metric_df[(metric_df['Metric'] == 'precision') & (metric_df['Filter Set'].isin(keypoint_sets))]
+    recall_df = metric_df[(metric_df['Metric'] == 'recall') & (metric_df['Filter Set'].isin(keypoint_sets))]
     precision_df = precision_df[['Behavior', 'Filter Set', 'Value', 'Training Data Count']]
     recall_df = recall_df[['Behavior', 'Filter Set', 'Value', 'Training Data Count']]
-    # merge data
+    # merge precision & recall
     merged_df = pd.merge(
         precision_df,
         recall_df,
         on=['Behavior', 'Filter Set', 'Training Data Count'],
         suffixes=('_precision', '_recall')
     )
-    # behavior plotting order
+    # behavior order
     if behavior_order:
         merged_df['Behavior'] = pd.Categorical(merged_df['Behavior'], categories=behavior_order, ordered=True)
-    if filter_sets:
-        merged_df['Filter Set'] = pd.Categorical(merged_df['Filter Set'], categories=filter_sets, ordered=True)
-    # color based on filter set (green for segmentation, purple for keypoint subsets)
-    merged_df['Color'] = merged_df['Filter Set'].apply(lambda x: 'green' if x == 'segmentation' else 'purple')
-    # alpha for keypoint subsets that aren't the top one
-    merged_df['Alpha'] = 0.2
-    # changing alpha based on highest performers
-    for behavior in merged_df['Behavior'].unique():
-        # Set segmentation alpha to 1.0 for each behavior
-        merged_df.loc[(merged_df['Behavior'] == behavior) & (merged_df['Filter Set'] == 'segmentation'), 'Alpha'] = 1.0
-        # Identify the keypoint subset with the highest combined precision and recall
-        behavior_df = merged_df[(merged_df['Behavior'] == behavior) & (merged_df['Filter Set'] != 'segmentation')]
-        if not behavior_df.empty:
-            # calculate highest score for both precision and recall
-            behavior_df['Combined_Score'] = behavior_df['Value_precision'] + behavior_df['Value_recall']
-            top_index = behavior_df['Combined_Score'].idxmax()
-            # set highest scoring to alpha of 1 (darkest)
-            merged_df.loc[top_index, 'Alpha'] = 1.0
-    # plotting code
+    if keypoint_sets:
+        merged_df['Filter Set'] = pd.Categorical(merged_df['Filter Set'], categories=keypoint_sets, ordered=True)
+    # plotting
     precision_recall_plot = (
         p9.ggplot(merged_df, p9.aes(
-            x='Value_recall', y='Value_precision', color='Color', alpha='Alpha', size='Training Data Count', shape='Behavior'
+            x='Value_recall', y='Value_precision', color='Filter Set', size='Training Data Count', shape='Behavior'
         )) +
-        p9.geom_point() +
+        p9.geom_point(alpha=0.6) +  # uniform alpha
         p9.scale_x_continuous(limits=(0.25, 1), name='Recall') +
         p9.scale_y_continuous(limits=(0.5, 1), name='Precision') +
-        p9.scale_color_manual(values=['green', 'purple'], guide=False) +
+        p9.scale_color_brewer(type='qual', palette='Set1') +
         p9.scale_shape_discrete(name='Behaviors') +
         p9.scale_size_continuous(name='Training Data Count', range=(2, 10), trans='log10') +
         p9.labs(
-            title=f'Precision vs. Recall by Filter Set - {group_name}',
+            title=f'Precision vs. Recall by Keypoint Subset - {group_name}',
             x='Recall',
             y='Precision'
         ) +
-        p9.theme_bw()
+        p9.theme_bw() +
+        # Adjust figure properties for square plot, remove legend
+        p9.theme(
+            legend_position='none',
+            plot_margin=0.05,  # small uniform margin
+            figure_size=(8, 8)
+        )
     )
     # Save the plot
     precision_recall_plot.save(
-        f'/projects/kumar-lab/choij/cvpr_2024/behavior_exported_classifiers/outfiles/plots/precision_recall_by_keypoint_subset_{group_name}.svg',
+        f'/projects/kumar-lab/choij/cvpr_2024/behavior_exported_classifiers/outfiles/plots/precision_recall_by_keypoint_subset_{group_name}_colored.svg',
         width=8, height=8
     )
 
-# plots for named and other sets
-create_precision_recall_plot_with_alpha(named_keypoint_sets, "Named keypoint sets", behavior_order)
-create_precision_recall_plot_with_alpha(other_keypoint_sets, "Other keypoint sets", behavior_order)
+# plot for named and other keypoint sets
+create_precision_recall_plot_colored(named_keypoint_sets, "Named keypoint sets", behavior_order)
+create_precision_recall_plot_colored(other_keypoint_sets, "Other keypoint sets", behavior_order)
