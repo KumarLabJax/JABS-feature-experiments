@@ -1,0 +1,43 @@
+"""
+Shared configuration for plotting scripts in the figures directory.
+Contains keypoint set definitions, metrics, behavior order, and training data counts.
+Import these variables in your plotting scripts to avoid duplication.
+"""
+
+# Folder with all combined exported CSV trained outfiles
+# Update this path if your data location changes
+DATA_FOLDER = '/projects/kumar-lab/choij/cvpr_2024/behavior_exported_classifiers/outfiles/'
+
+# Metrics to analyze and plot for each behavior
+METRICS = ['accuracy', 'precision', 'recall', 'f1', 'roc_auc']
+
+# Named keypoint sets for filter group analysis
+NAMED_KEYPOINT_SETS = [
+    'keypoints', 'segmentation', 'mars_no_front_paws_no_center_spine', 
+    'sun_wang_paper_mars_no_tail', 'moseq_no_paws_no_tail'
+]
+
+# Other keypoint sets for filter group analysis
+OTHER_KEYPOINT_SETS = [
+    'keypoints', 'segmentation', 'nose_butt', 'no_ears', 
+    'no_tail', 'no_paws', 'paws_and_nose', 'no_nose_no_tail'
+]
+
+# Order to plot behaviors in figures
+BEHAVIOR_ORDER = [
+    "rearing_supported", "rearing_unsupported", "scratch", 
+    "left_turn", "right_turn", "Supported", "Unsupported", 
+    "grooming"
+]
+
+# Hard-coded training data counts for each behavior
+TRAINING_DATA_COUNTS = {
+    "rearing_supported": 6782,
+    "rearing_unsupported": 9379,
+    "scratch": 9758,
+    "left_turn": 10034,
+    "right_turn": 8971,
+    "Supported": 304754,
+    "Unsupported": 304754,
+    "grooming": 2181790,
+} 
