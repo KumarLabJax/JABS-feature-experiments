@@ -61,33 +61,6 @@ def create_plots_for_filter_sets(filter_sets, group_name, output_dir, behavior_o
         )
         out_path = os.path.join(output_dir, f'average_{metric}_offsets_by_keypoint_subset_{group_name}.svg')
         offset_plot.save(out_path, width=8, height=8)
-    # more plots for absolute values
-    for metric in METRICS:
-        absolute_metric_df = metric_df[metric_df['Metric'] == metric]
-        absolute_metric_df = absolute_metric_df[absolute_metric_df['Filter Set'].isin(filter_sets)]
-        if behavior_order:
-            absolute_metric_df['Behavior'] = pd.Categorical(absolute_metric_df['Behavior'], categories=behavior_order, ordered=True)
-        absolute_metric_df['Filter Set'] = pd.Categorical(absolute_metric_df['Filter Set'], categories=filter_sets, ordered=True)
-        absolute_plot = (
-            p9.ggplot(absolute_metric_df, p9.aes(x='Training Data Count', y='Value', shape='Behavior', color='Filter Set')) +
-            p9.geom_point(size=5, alpha=0.7) +
-            p9.scale_x_log10() +
-            p9.ylim(0, 1) +
-            p9.labs(
-                title=f'Absolute {metric.capitalize()} Values by Filter Set - {group_name}',
-                x='Training Data Amount (log scale)',
-                y='Metric Value'
-            ) +
-            p9.scale_color_brewer(type='qual', palette='Set1', name='Filter Sets') +
-            p9.scale_shape_discrete(name='Behaviors') +
-            p9.theme(
-                axis_text_y=p9.element_text(size=12),
-                axis_text_x=p9.element_text(size=12),
-            ) +
-            p9.theme_bw()
-        )
-        out_path = os.path.join(output_dir, f'absolute_{metric}_values_by_keypoint_subset_{group_name}.svg')
-        absolute_plot.save(out_path, width=8, height=8)
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Plot all behaviors for keypoint/segmentation subsets.")
