@@ -55,4 +55,16 @@ FILTER_SET_DISPLAY_NAMES = {
     'no_tail': 'No Tail',
     'nose_butt': 'Nose and Base Tail',
     'paws_and_nose': 'Nose and Paws'
+}
+
+# Display names for behaviors (for cleaner plot labels)
+BEHAVIOR_DISPLAY_NAMES = {
+    'rearing_supported': 'JABS Supported Rearing',
+    'rearing_unsupported': 'JABS Unsupported Rearing', 
+    'scratch': 'Scratch',
+    'left_turn': 'Left Turn',
+    'right_turn': 'Right Turn',
+    'Supported': 'Sturman Supported Rearing',
+    'Unsupported': 'Sturman Unsupported Rearing',
+    'grooming': 'Grooming'
 } 
