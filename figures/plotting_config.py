@@ -40,4 +40,19 @@ TRAINING_DATA_COUNTS = {
     "Supported": 304754,
     "Unsupported": 304754,
     "grooming": 2181790,
+}
+
+# Display names for filter sets (for cleaner plot labels)
+FILTER_SET_DISPLAY_NAMES = {
+    'keypoints': 'All Keypoints',
+    'mars_no_front_paws_no_center_spine': 'MARS Keypoints',
+    'moseq_no_paws_no_tail': 'MoSeq Keypoints',
+    'segmentation': 'Segmentation',
+    'sun_wang_paper_mars_no_tail': 'Mouse Resource',
+    'no_ears': 'No Ears',
+    'no_nose_no_tail': 'No Nose or Tail',
+    'no_paws': 'No Paws',
+    'no_tail': 'No Tail',
+    'nose_butt': 'Nose and Base Tail',
+    'paws_and_nose': 'Nose and Paws'
 } 
