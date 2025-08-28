@@ -13,6 +13,13 @@ import argparse
 from plotting_config import DATA_FOLDER, METRICS, NAMED_KEYPOINT_SETS, OTHER_KEYPOINT_SETS, BEHAVIOR_ORDER, TRAINING_DATA_COUNTS, FILTER_SET_DISPLAY_NAMES, BEHAVIOR_DISPLAY_NAMES
 from plotting_utils import load_behavior_metrics
 
+# Common theme similar to compare-datasets-maze.py
+COMMON_THEME = p9.theme_bw() + p9.theme(
+    panel_border=p9.element_rect(color='black', size=1),
+    panel_grid_major=p9.element_line(color='grey', alpha=0.3),
+    panel_grid_minor=p9.element_blank()
+)
+
 # Use imported config variables in the script
 # For example, replace data_folder with DATA_FOLDER, metrics with METRICS, etc.
 
@@ -78,12 +85,7 @@ def create_plots_for_filter_sets(filter_sets, group_name, output_dir, behavior_o
             ) +
             p9.facet_wrap('~ Behavior', scales='free_x', labeller=p9.labeller(Behavior=lambda x: BEHAVIOR_DISPLAY_NAMES.get(x, x))) +
             p9.ylim(0, 1) +  # y-axis limits for metric values (0 to 1)
-            p9.theme_bw() +
-            p9.theme(
-                axis_text_x=p9.element_blank(),  # Remove x-axis text
-                axis_ticks_major_x=p9.element_blank(),  # Remove x-axis ticks
-                strip_text=p9.element_text(size=12)
-            )
+            COMMON_THEME
         )
         out_path = os.path.join(output_dir, f'{metric}_values_by_keypoint_subset_{group_name}.svg')
         offset_plot.save(out_path, width=11, height=8)
@@ -120,12 +122,7 @@ def create_plots_for_filter_sets(filter_sets, group_name, output_dir, behavior_o
                     y=f'{metric.capitalize()} Difference from Segmentation'
                 ) +
                 p9.facet_wrap('~ Behavior', scales='free_x', labeller=p9.labeller(Behavior=lambda x: BEHAVIOR_DISPLAY_NAMES.get(x, x))) +
-                p9.theme_bw() +
-                p9.theme(
-                    axis_text_x=p9.element_blank(),  # Remove x-axis text
-                    axis_ticks_major_x=p9.element_blank(),  # Remove x-axis ticks
-                    strip_text=p9.element_text(size=12)
-                )
+                COMMON_THEME
             )
             relative_path = os.path.join(output_dir, f'{metric}_relative_to_segmentation_{group_name}.svg')
             relative_plot.save(relative_path, width=11, height=8)
