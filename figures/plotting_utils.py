@@ -3,6 +3,7 @@ import pandas as pd
 import plotnine as p9
 import numpy as np
 
+
 def load_behavior_metrics(data_folder, metrics, filter_sets, training_data_counts):
     """
     Loads and processes all behavior results CSVs in the given folder.
@@ -20,7 +21,10 @@ def load_behavior_metrics(data_folder, metrics, filter_sets, training_data_count
             - Filter Set
             - Window Set
             - Metric
-            - Value
+            - Value (mean over replicates)
+            - Std (std over replicates)
+            - N (replicate count)
+            - Sem (Std / sqrt(N))
             - Offset (from 'base' window_set for that filter set)
             - Training Data Count
     """
@@ -40,7 +44,11 @@ def load_behavior_metrics(data_folder, metrics, filter_sets, training_data_count
                     window_df = df_filter[df_filter['window_set'] == ws]
                     if not window_df.empty:
                         for metric in metrics:
-                            metric_value = window_df[metric].mean()
+                            values = window_df[metric].dropna()
+                            n = int(values.shape[0])
+                            metric_value = float(values.mean()) if n > 0 else float('nan')
+                            std = float(values.std(ddof=1)) if n > 1 else float('nan')
+                            sem = float(std / np.sqrt(n)) if n > 1 else (0.0 if n == 1 else float('nan'))
                             baseline_value = baseline_values.get(metric, 0)
                             metric_data.append({
                                 'Behavior': behavior,
@@ -48,6 +56,9 @@ def load_behavior_metrics(data_folder, metrics, filter_sets, training_data_count
                                 'Window Set': ws,
                                 'Metric': metric,
                                 'Value': metric_value,
+                                'Std': std,
+                                'N': n,
+                                'Sem': sem,
                                 'Offset': metric_value - baseline_value,
                                 'Training Data Count': training_data_counts.get(behavior, 0)
                             })
@@ -61,14 +72,22 @@ def get_color_map(filter_set):
         filter_set (str): Either 'keypoints' or 'segmentation'
         
     Returns:
-        dict: Color mapping for window sets
+        dict: Color mapping for window sets (hard-coded to match subsets script with a simple gradient per set)
     """
-    return {
-        f'{filter_set}_base': '#808080',
-        f'{filter_set}_jabs': '#b19cd9' if filter_set == 'keypoints' else '#66d966',
-        f'{filter_set}_jaaba': '#9467bd' if filter_set == 'keypoints' else '#2ca02c',
-        f'{filter_set}_fft': '#6a4c93' if filter_set == 'keypoints' else '#1e7b1e'
-    }
+    if filter_set == 'keypoints':
+        return {
+            'keypoints_base': '#808080',  # gray
+            'keypoints_jabs': '#A0C5DE',  # lighter
+            'keypoints_jaaba': '#80B1D3', # anchor
+            'keypoints_fft': '#60859E'    # darker
+        }
+    else:
+        return {
+            'segmentation_base': '#808080',  # gray
+            'segmentation_jabs': '#FCA095',  # lighter
+            'segmentation_jaaba': '#FB8072', # anchor
+            'segmentation_fft': '#BC6056'    # darker
+        }
 
 def filter_and_prepare_data(metric_df, filter_set, behavior_order=None, exclude_window_sets=None, include_only_window_sets=None):
     """

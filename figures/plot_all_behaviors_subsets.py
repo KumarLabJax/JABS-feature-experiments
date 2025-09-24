@@ -1,16 +1,18 @@
 """
-Plots all behaviors for keypoint/segmentation subsets. Absolute values and offsets from baseline. 
+Plots all behaviors for keypoint/segmentation subsets. Absolute values and offsets from baseline.
+
 This script uses jabs_and_fft as the window set.
 
-you can use any container that has plotnine installed
+You can use any container that has plotnine installed.
 """
 
-import os
-import pandas as pd
-import numpy as np
-import plotnine as p9
 import argparse
-from plotting_config import DATA_FOLDER, METRICS, NAMED_KEYPOINT_SETS, OTHER_KEYPOINT_SETS, BEHAVIOR_ORDER, TRAINING_DATA_COUNTS, FILTER_SET_DISPLAY_NAMES, BEHAVIOR_DISPLAY_NAMES
+import os
+
+import pandas as pd
+import plotnine as p9
+
+from plotting_config import BEHAVIOR_DISPLAY_NAMES, BEHAVIOR_ORDER, DATA_FOLDER, FILTER_SET_DISPLAY_NAMES, METRICS, NAMED_KEYPOINT_SETS, OTHER_KEYPOINT_SETS, TRAINING_DATA_COUNTS
 from plotting_utils import load_behavior_metrics
 
 # Common theme similar to compare-datasets-maze.py
@@ -59,6 +61,75 @@ metric_df = load_behavior_metrics(
 # Only use rows with the desired window set
 metric_df = metric_df[metric_df['Window Set'] == 'jabs_and_fft']
 
+# New dot plot: one dot per keypoint set per behavior (no segmentation), per metric
+def create_behavior_dot_plots(filter_sets, group_name, output_dir, behavior_order=None, jitter=False):
+    """
+    Create dot plots where X is behavior (categorical) and each keypoint set is a dot.
+
+    - Single dot per behavior x keypoint set (averaged over repeats)
+    - No segmentation included
+    - Colors follow existing COLOR_MAP using display names
+    - Optionally jitter dots horizontally to reduce overlap
+    """
+    # restrict to requested keypoint filter sets (exclude segmentation by contract)
+    keypoint_filter_sets = [fs for fs in filter_sets if fs != 'segmentation']
+    if len(keypoint_filter_sets) == 0:
+        return
+
+    # Helper: consistent color order for legend
+    def _color_values(order_list, mapping):
+        return [mapping[n] for n in order_list if n in mapping]
+
+    for metric in METRICS:
+        df = metric_df[(metric_df['Metric'] == metric) & (metric_df['Filter Set'].isin(keypoint_filter_sets))].copy()
+        if df.empty:
+            continue
+
+        # drop NAs and ignore training count for aggregation
+        df = df.dropna(subset=['Value'])
+
+        # map display names
+        df['Filter Set Display'] = df['Filter Set'].map(FILTER_SET_DISPLAY_NAMES)
+        df['Behavior Display'] = df['Behavior'].map(BEHAVIOR_DISPLAY_NAMES)
+
+        # order behaviors
+        if behavior_order:
+            df['Behavior'] = pd.Categorical(df['Behavior'], categories=behavior_order, ordered=True)
+            behavior_display_order = [BEHAVIOR_DISPLAY_NAMES.get(b, b) for b in behavior_order]
+            df['Behavior Display'] = pd.Categorical(df['Behavior Display'], categories=behavior_display_order, ordered=True)
+
+        # order filter sets by provided order
+        preferred_display_order = [FILTER_SET_DISPLAY_NAMES.get(fs, fs) for fs in keypoint_filter_sets]
+        df['Filter Set Display'] = pd.Categorical(df['Filter Set Display'], categories=preferred_display_order, ordered=True)
+
+        # aggregate means for dots (no error bars)
+        sem_agg = (
+            df.groupby(['Behavior', 'Behavior Display', 'Filter Set', 'Filter Set Display'], observed=True)['Value']
+              .mean()
+              .reset_index()
+        )
+
+        # color values
+        color_vals = _color_values(preferred_display_order, COLOR_MAP)
+
+        # build plot
+        aesthetics = p9.aes(x='Behavior Display', y='Value', color='Filter Set Display')
+        # Plot all dots on a single x position per behavior (no jitter or dodge)
+        geom = p9.geom_point(size=3, alpha=0.95)
+
+        plot = (
+            p9.ggplot(sem_agg, aesthetics)
+            + geom
+            + p9.scale_color_manual(values=color_vals, limits=preferred_display_order, name='Keypoint Sets')
+            + p9.scale_y_continuous(limits=(0, 1))
+            + p9.labs(title=f'{metric.capitalize()} by Behavior - {group_name}', x='', y=f'{metric.capitalize()}')
+            + COMMON_THEME
+            + p9.theme(axis_text_x=p9.element_text(rotation=45, ha='right'), legend_position='bottom')
+        )
+
+        out_name = f'{metric}_dot_by_behavior_{group_name}_keypoints_only.svg'
+        plot.save(os.path.join(output_dir, out_name), width=5, height=8)
+
 # plotting function
 def create_plots_for_filter_sets(filter_sets, group_name, output_dir, behavior_order=None):
     """
@@ -81,7 +152,7 @@ def create_plots_for_filter_sets(filter_sets, group_name, output_dir, behavior_o
             .mean()
         )
         frames = []
-        for behavior_name, sub in base.groupby('Behavior'):
+        for _behavior_name, sub in base.groupby('Behavior'):
             y_order = [name for name in order_list if name in set(sub['Filter Set Display'])]
             if 'All Keypoints' in y_order:
                 y_order = [n for n in y_order if n != 'All Keypoints'] + ['All Keypoints']
@@ -93,9 +164,16 @@ def create_plots_for_filter_sets(filter_sets, group_name, output_dir, behavior_o
     def save_bar(df_in, order_list, values_list, title, out_name):
         df_loc = df_in.copy()
         df_loc['Filter Set Display'] = pd.Categorical(df_loc['Filter Set Display'], categories=order_list, ordered=True)
+        err_col = 'Std' if 'Std' in df_loc.columns else ('Sem' if 'Sem' in df_loc.columns else None)
+        if err_col:
+            # Assume one row per Behavior x Filter Set Display at this stage; compute bounds directly
+            df_loc['ymin'] = (df_loc['Value'] - df_loc[err_col]).clip(lower=0, upper=1)
+            df_loc['ymax'] = (df_loc['Value'] + df_loc[err_col]).clip(lower=0, upper=1)
         plot = (
             p9.ggplot(df_loc, p9.aes(x='Filter Set Display', y='Value', fill='Filter Set Display')) +
             p9.geom_bar(stat='identity') +
+            (p9.geom_errorbar(p9.aes(ymin='ymin', ymax='ymax'), width=0.2)
+             if 'ymin' in df_loc.columns else p9.theme()) +
             p9.scale_fill_manual(values=values_list, limits=order_list, name='Filter Sets') +
             p9.labs(title=title, x='', y=f'{metric.capitalize()} Value') +
             p9.facet_wrap('~ Behavior', scales='free_x', labeller=p9.labeller(Behavior=lambda x: BEHAVIOR_DISPLAY_NAMES.get(x, x))) +
@@ -106,6 +184,7 @@ def create_plots_for_filter_sets(filter_sets, group_name, output_dir, behavior_o
 
     def save_ranked(df_in, order_list, values_list, title, out_name):
         ranked_df = build_ranked_df(df_in, order_list)
+        # no error bars for ranked plots
         # Ensure no NA categories and unify category orders across all facets
         ranked_df = ranked_df.dropna(subset=['Filter Set Ordered']).copy()
         # Force global order with All Keypoints at the end (top)
@@ -162,6 +241,13 @@ def create_plots_for_filter_sets(filter_sets, group_name, output_dir, behavior_o
         # Variant A: exclude segmentation
         order_no_seg = [name for name in preferred_display_order if name != 'Segmentation']
         df_no_seg = metric_df_filtered[metric_df_filtered['Filter Set'] != 'segmentation'].copy()
+        # Aggregate SEM by Behavior x Filter Set Display for stable bars and ranked error bars
+        if 'Std' in df_no_seg.columns or 'Sem' in df_no_seg.columns:
+            df_no_seg = (
+                df_no_seg.groupby(['Behavior', 'Filter Set', 'Filter Set Display'], observed=True)
+                         .agg({'Value': 'mean', ('Std' if 'Std' in df_no_seg.columns else 'Sem'): 'mean'})
+                         .reset_index()
+            )
         vals_no_seg = color_values_for(order_no_seg, COLOR_MAP)
         save_bar(
             df_no_seg,
@@ -181,6 +267,12 @@ def create_plots_for_filter_sets(filter_sets, group_name, output_dir, behavior_o
         # Variant B: include segmentation, grey out others
         order_with_seg = preferred_display_order
         df_with_seg = metric_df_filtered.copy()
+        if 'Std' in df_with_seg.columns or 'Sem' in df_with_seg.columns:
+            df_with_seg = (
+                df_with_seg.groupby(['Behavior', 'Filter Set', 'Filter Set Display'], observed=True)
+                           .agg({'Value': 'mean', ('Std' if 'Std' in df_with_seg.columns else 'Sem'): 'mean'})
+                           .reset_index()
+            )
         highlight_map = {name: (COLOR_MAP.get(name, '#CCCCCC') if name == 'Segmentation' else '#B3B3B3') for name in order_with_seg}
         vals_hl = color_values_for(order_with_seg, highlight_map)
         save_bar(
@@ -201,6 +293,12 @@ def create_plots_for_filter_sets(filter_sets, group_name, output_dir, behavior_o
         # Variant C: include segmentation with normal colors
         order_norm = preferred_display_order
         df_norm = metric_df_filtered.copy()
+        if 'Std' in df_norm.columns or 'Sem' in df_norm.columns:
+            df_norm = (
+                df_norm.groupby(['Behavior', 'Filter Set', 'Filter Set Display'], observed=True)
+                       .agg({'Value': 'mean', ('Std' if 'Std' in df_norm.columns else 'Sem'): 'mean'})
+                       .reset_index()
+            )
         vals_norm = color_values_for(order_norm, COLOR_MAP)
         save_bar(
             df_norm,
@@ -234,11 +332,16 @@ if __name__ == "__main__":
     )
     metric_df = metric_df[metric_df['Window Set'] == 'jabs_and_fft']
     
-    # Save the filtered metrics dataframe for reference
+    # Save the filtered metrics dataframe for reference (only if it doesn't already exist)
     metrics_csv_path = os.path.join(output_dir, 'metric_df_jabs_and_fft.csv')
-    df_to_save = metric_df.drop(columns=['Offset', 'Window Set'], errors='ignore')
-    df_to_save.to_csv(metrics_csv_path, index=False)
+    if not os.path.exists(metrics_csv_path):
+        df_to_save = metric_df.drop(columns=['Offset', 'Window Set'], errors='ignore')
+        df_to_save.to_csv(metrics_csv_path, index=False)
     
     create_plots_for_filter_sets(NAMED_KEYPOINT_SETS, "named", output_dir, BEHAVIOR_ORDER)
     create_plots_for_filter_sets(OTHER_KEYPOINT_SETS, "other", output_dir, BEHAVIOR_ORDER)
+
+    # New dot plots: keypoint subsets only, per metric
+    create_behavior_dot_plots(NAMED_KEYPOINT_SETS, "named", output_dir, BEHAVIOR_ORDER, jitter=False)
+    create_behavior_dot_plots(OTHER_KEYPOINT_SETS, "other", output_dir, BEHAVIOR_ORDER, jitter=False)
 
