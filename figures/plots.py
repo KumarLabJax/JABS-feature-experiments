@@ -1,5 +1,6 @@
 import pandas as pd
 import plotnine as p9
+import numpy as np
 import colorsys
 import matplotlib.colors as mc
 from itertools import chain

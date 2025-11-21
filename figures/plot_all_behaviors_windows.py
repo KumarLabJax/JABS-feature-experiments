@@ -10,6 +10,41 @@ from plotting_utils import (load_behavior_metrics, get_color_map, filter_and_pre
                           create_base_plot, create_faceted_plot)
 import argparse
 
+def split_behavior_label_3lines(label: str) -> str:
+    r"""
+    Split behavior label into exactly 3 centered lines.
+    
+    Examples:
+    - "JABS Supported Rearing" -> "JABS\nSupported\nRearing"
+    - "Scratch" -> "\nScratch\n"
+    - "Left Turn" -> "\nLeft Turn\n" (kept on one line)
+    """
+    if not label:
+        return '\n\n'
+    
+    # Special case: keep "Left Turn" and "Right Turn" on one line
+    if label in ['Left Turn', 'Right Turn']:
+        return f'\n{label}\n'
+    
+    words = label.split()
+    
+    if len(words) == 1:
+        # Single word: center on middle line
+        return f'\n{words[0]}\n'
+    elif len(words) == 2:
+        # Two words: one per line, empty third line
+        return f'{words[0]}\n{words[1]}\n'
+    elif len(words) == 3:
+        # Three words: one per line
+        return f'{words[0]}\n{words[1]}\n{words[2]}'
+    else:
+        # More than 3 words: try to balance across 3 lines
+        # Put first word on line 1, last word on line 3, rest in middle
+        first = words[0]
+        last = words[-1]
+        middle = ' '.join(words[1:-1])
+        return f'{first}\n{middle}\n{last}'
+
 # filter group sets
 KEYPOINT_SET = 'keypoints'
 SEGMENTATION_SET = 'segmentation'
@@ -519,6 +554,76 @@ def create_behavior_faceted_absolute_plots_filterset_rows(output_dir, behavior_o
         except Exception as e:
             print(f"Error while plotting behavior-faceted absolute values (rows by filter set) for metric {metric}: {e}")
 
+def create_behavior_faceted_offset_plots_filterset_rows(output_dir, behavior_order=None):
+    """
+    Create behavior-faceted offset plots with filter sets as rows (Keypoints above Segmentation)
+    and behaviors as columns, per metric. Bars are grouped by window set with the hard-coded colors.
+    """
+    window_order = ['jabs', 'jaaba', 'fft']
+    color_map_combined = {**get_color_map(KEYPOINT_SET), **get_color_map(SEGMENTATION_SET)}
+
+    for metric in METRICS:
+        metric_df_filtered = metric_df[(metric_df['Metric'] == metric)]
+        data_keypoints = filter_and_prepare_data(
+            metric_df_filtered, KEYPOINT_SET, behavior_order,
+            exclude_window_sets=['base', 'jabs_and_fft']
+        )
+        data_segmentation = filter_and_prepare_data(
+            metric_df_filtered, SEGMENTATION_SET, behavior_order,
+            exclude_window_sets=['base', 'jabs_and_fft']
+        )
+        data = pd.concat([data_keypoints, data_segmentation], ignore_index=True)
+
+        if data.empty:
+            print(f"No valid data available for offset values in combined sets. Skipping plot for metric {metric}.")
+            continue
+
+        # Facet row labels
+        data = data.copy()
+        data['Filter_Set_Facet'] = data['Filter Set'].map({KEYPOINT_SET: 'Keypoints', SEGMENTATION_SET: 'Segmentation'})
+        # Ensure consistent orders
+        data['Window Set'] = pd.Categorical(data['Window Set'], categories=window_order, ordered=True)
+        combination_order = [
+            *(f'{KEYPOINT_SET}_{ws}' for ws in window_order),
+            *(f'{SEGMENTATION_SET}_{ws}' for ws in window_order)
+        ]
+        data['Combination'] = pd.Categorical(data['Combination'], categories=combination_order, ordered=True)
+        # Add display names and enforce display order for facets
+        data['Behavior_Display'] = data['Behavior'].map(BEHAVIOR_DISPLAY_NAMES)
+        behavior_display_order = [BEHAVIOR_DISPLAY_NAMES.get(b, b) for b in (behavior_order or [])]
+        data['Behavior_Display'] = pd.Categorical(data['Behavior_Display'], categories=behavior_display_order, ordered=True)
+
+        try:
+            plot = (
+                p9.ggplot(data, p9.aes(x='Window Set', y='Offset', fill='Combination')) +
+                p9.geom_bar(stat='identity', position='dodge') +
+                p9.scale_fill_manual(values={k: color_map_combined[k] for k in combination_order}, limits=combination_order) +
+                p9.scale_y_continuous(breaks=[-0.1, 0.0, 0.1, 0.2, 0.3, 0.4], limits=(-0.1, 0.4)) +
+                p9.labs(
+                    title=f'Average {metric.capitalize()} Offsets from Baseline — Keypoints (top) vs Segmentation (bottom)',
+                    x='Window Set', y='Average Offset'
+                ) +
+                p9.facet_grid(
+                    'Filter_Set_Facet ~ Behavior_Display',
+                    scales='free_x',
+                    labeller=p9.labeller(Behavior_Display=lambda b: split_behavior_label_3lines(b) if isinstance(b, str) else b)
+                ) +
+                p9.theme_bw() +
+                p9.theme(
+                    legend_position="bottom",
+                    axis_text_x=p9.element_text(size=10, angle=90, hjust=1),
+                    axis_text_y=p9.element_text(size=10),
+                    strip_text=p9.element_text(size=12)
+                ) +
+                p9.geom_hline(yintercept=0, color='blue', linetype='dashed')
+            )
+            out_path = os.path.join(output_dir, f'behavior_faceted_offset_filterset_rows_{metric}.svg')
+            plot.save(out_path, width=16, height=7)
+        except Exception as e:
+            import traceback
+            print(f"Error while plotting behavior-faceted offset values (rows by filter set) for metric {metric}: {e}")
+            print(f"Traceback: {traceback.format_exc()}")
+
 # function for the plots
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Plot separate offsets and absolute values for keypoint and segmentation sets.")
@@ -540,6 +645,9 @@ if __name__ == "__main__":
     
     # Generate absolute value plots with filter sets stacked as rows (like original format)
     create_behavior_faceted_absolute_plots_filterset_rows(output_dir, BEHAVIOR_ORDER)
+    
+    # Generate offset plots with filter sets stacked as rows (Keypoints top, Segmentation bottom)
+    create_behavior_faceted_offset_plots_filterset_rows(output_dir, BEHAVIOR_ORDER)
 
     # Add ranked dot plots for absolute values only
     create_behavior_faceted_absolute_dotplots_separate_sets(output_dir, BEHAVIOR_ORDER)

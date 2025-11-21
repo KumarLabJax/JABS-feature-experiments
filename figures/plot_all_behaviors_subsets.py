@@ -7,12 +7,22 @@ You can use any container that has plotnine installed.
 """
 
 import argparse
+import math
 import os
 
 import pandas as pd
 import plotnine as p9
 
-from plotting_config import BEHAVIOR_DISPLAY_NAMES, BEHAVIOR_ORDER, DATA_FOLDER, FILTER_SET_DISPLAY_NAMES, METRICS, NAMED_KEYPOINT_SETS, OTHER_KEYPOINT_SETS, TRAINING_DATA_COUNTS
+from plotting_config import (
+    BEHAVIOR_DISPLAY_NAMES,
+    BEHAVIOR_ORDER,
+    DATA_FOLDER,
+    FILTER_SET_DISPLAY_NAMES,
+    METRICS,
+    NAMED_KEYPOINT_SETS,
+    OTHER_KEYPOINT_SETS,
+    TRAINING_DATA_COUNTS,
+)
 from plotting_utils import load_behavior_metrics
 
 # Common theme similar to compare-datasets-maze.py
@@ -50,6 +60,42 @@ for name in _all_filter_set_displays:
             _color_idx += 1
         else:
             COLOR_MAP[name] = '#CCCCCC'  # neutral fallback
+
+
+def split_behavior_label_3lines(label: str) -> str:
+    r"""
+    Split behavior label into exactly 3 centered lines.
+    
+    Examples:
+    - "JABS Supported Rearing" -> "JABS\nSupported\nRearing"
+    - "Scratch" -> "\nScratch\n"
+    - "Left Turn" -> "\nLeft Turn\n" (kept on one line)
+    """
+    if not label:
+        return '\n\n'
+    
+    # Special case: keep "Left Turn" and "Right Turn" on one line
+    if label in ['Left Turn', 'Right Turn']:
+        return f'\n{label}\n'
+    
+    words = label.split()
+    
+    if len(words) == 1:
+        # Single word: center on middle line
+        return f'\n{words[0]}\n'
+    elif len(words) == 2:
+        # Two words: one per line, empty third line
+        return f'{words[0]}\n{words[1]}\n'
+    elif len(words) == 3:
+        # Three words: one per line
+        return f'{words[0]}\n{words[1]}\n{words[2]}'
+    else:
+        # More than 3 words: try to balance across 3 lines
+        # Put first word on line 1, last word on line 3, rest in middle
+        first = words[0]
+        last = words[-1]
+        middle = ' '.join(words[1:-1])
+        return f'{first}\n{middle}\n{last}'
 
 # Use the imported function to load the results
 metric_df = load_behavior_metrics(
@@ -129,6 +175,253 @@ def create_behavior_dot_plots(filter_sets, group_name, output_dir, behavior_orde
 
         out_name = f'{metric}_dot_by_behavior_{group_name}_keypoints_only.svg'
         plot.save(os.path.join(output_dir, out_name), width=5, height=8)
+
+# New improved bar plot function for no-seg plots
+def create_improved_bar_plots_no_seg(filter_sets, group_name, output_dir, behavior_order=None):
+    """
+    Create improved bar plots for keypoint sets only (no segmentation).
+
+    These plots have larger behavior labels and larger legends for better readability.
+    """
+    # Exclude segmentation
+    keypoint_filter_sets = [fs for fs in filter_sets if fs != 'segmentation']
+    if len(keypoint_filter_sets) == 0:
+        return
+
+    def color_values_for(order_list, mapping):
+        return [mapping[n] for n in order_list if n in mapping]
+
+    for metric in METRICS:
+        df = metric_df[(metric_df['Metric'] == metric) & (metric_df['Filter Set'].isin(keypoint_filter_sets))].copy()
+        if df.empty:
+            continue
+
+        # Remove rows with missing values
+        df = df.dropna(subset=['Value'])
+
+        # Add display names
+        df['Filter Set Display'] = df['Filter Set'].map(FILTER_SET_DISPLAY_NAMES)
+        df['Behavior Display'] = df['Behavior'].map(BEHAVIOR_DISPLAY_NAMES)
+
+        # Set categorical order for behaviors
+        if behavior_order:
+            df['Behavior'] = pd.Categorical(df['Behavior'], categories=behavior_order, ordered=True)
+            behavior_display_order = [BEHAVIOR_DISPLAY_NAMES.get(b, b) for b in behavior_order]
+            df['Behavior Display'] = pd.Categorical(df['Behavior Display'], categories=behavior_display_order, ordered=True)
+
+        # Order filter sets
+        preferred_display_order = [FILTER_SET_DISPLAY_NAMES.get(fs, fs) for fs in keypoint_filter_sets]
+        df['Filter Set Display'] = pd.Categorical(
+            df['Filter Set Display'], categories=preferred_display_order, ordered=True
+        )
+
+        # Aggregate for bars
+        if 'Std' in df.columns or 'Sem' in df.columns:
+            df_agg = (
+                df.groupby(['Behavior', 'Behavior Display', 'Filter Set', 'Filter Set Display'], observed=True)
+                  .agg({'Value': 'mean', ('Std' if 'Std' in df.columns else 'Sem'): 'mean'})
+                  .reset_index()
+            )
+        else:
+            df_agg = (
+                df.groupby(['Behavior', 'Behavior Display', 'Filter Set', 'Filter Set Display'], observed=True)
+                  .agg({'Value': 'mean'})
+                  .reset_index()
+            )
+
+        # Compute error bars if available
+        err_col = 'Std' if 'Std' in df_agg.columns else ('Sem' if 'Sem' in df_agg.columns else None)
+        if err_col:
+            df_agg['ymin'] = (df_agg['Value'] - df_agg[err_col]).clip(lower=0, upper=1)
+            df_agg['ymax'] = (df_agg['Value'] + df_agg[err_col]).clip(lower=0, upper=1)
+
+        color_vals = color_values_for(preferred_display_order, COLOR_MAP)
+
+        # Calculate number of unique behaviors and adjust layout
+        n_behaviors = df_agg['Behavior Display'].nunique()
+        n_rows = 1 if n_behaviors <= 5 else 2
+        n_cols = math.ceil(n_behaviors / n_rows)
+        
+        # Publication-friendly sizing: target half-page width (~10 inches)
+        # Ensure each facet still gets enough width without exceeding 11 inches total.
+        plot_width = min(max(9.0, n_cols * 2.2), 11.0)
+        plot_height = max(4.2, 3.7 * n_rows)  # slightly taller panels while keeping rows compact
+
+        # Create the plot with improved aesthetics
+        plot = (
+            p9.ggplot(df_agg, p9.aes(x='Filter Set Display', y='Value', fill='Filter Set Display')) +
+            p9.geom_bar(stat='identity', width=0.7) +
+            (p9.geom_errorbar(p9.aes(ymin='ymin', ymax='ymax'), width=0.2, size=0.5)
+             if 'ymin' in df_agg.columns else p9.theme()) +
+            p9.scale_fill_manual(values=color_vals, limits=preferred_display_order, name='Keypoint Sets') +
+            p9.labs(
+                title=f'{metric.capitalize()} Values by Behavior - {group_name.capitalize()} Keypoint Sets',
+                x='',
+                y=f'{metric.capitalize()} Value'
+            ) +
+            p9.facet_wrap(
+                '~ Behavior',
+                scales='free_x',
+                nrow=n_rows,
+                labeller=p9.labeller(
+                    Behavior=lambda b: split_behavior_label_3lines(BEHAVIOR_DISPLAY_NAMES.get(b, b))
+                )
+            ) +
+            p9.ylim(0, 1) +
+            COMMON_THEME +
+            p9.theme(
+                figure_size=(plot_width, plot_height),
+                axis_text_x=p9.element_blank(),  # No x-axis labels since we have a legend
+                axis_text_y=p9.element_text(size=13),
+                axis_title_y=p9.element_text(size=15),
+                strip_text=p9.element_text(size=12, face='bold', margin={'t': 2, 'b': 2}, hjust=0.5),  # Smaller behavior titles, centered
+                legend_title=p9.element_text(size=16, face='bold'),  # Bigger legend title
+                legend_text=p9.element_text(size=14),  # Bigger legend text
+                legend_position='bottom',
+                plot_title=p9.element_text(size=18, face='bold', margin={'b': 6}),
+                panel_spacing=0.04  # tighter spacing between rows/columns
+            )
+        )
+
+        out_name = f'{metric}_improved_bar_by_behavior_{group_name}_keypoints_only.svg'
+        plot.save(os.path.join(output_dir, out_name), width=plot_width, height=plot_height)
+
+# Combined bar plot function with named and unnamed in separate rows
+def create_combined_bar_plots_no_seg(named_sets, unnamed_sets, output_dir, behavior_order=None):
+    """
+    Create combined bar plots with one row for named sets and one row for unnamed sets.
+
+    These plots have larger behavior labels and larger legends for better readability.
+    """
+    # Exclude segmentation from both
+    named_keypoint_sets = [fs for fs in named_sets if fs != 'segmentation']
+    unnamed_keypoint_sets = [fs for fs in unnamed_sets if fs != 'segmentation']
+    
+    if len(named_keypoint_sets) == 0 and len(unnamed_keypoint_sets) == 0:
+        return
+
+    def color_values_for(order_list, mapping):
+        return [mapping[n] for n in order_list if n in mapping]
+
+    for metric in METRICS:
+        # Get data for both groups
+        named_df = metric_df[(metric_df['Metric'] == metric) & (metric_df['Filter Set'].isin(named_keypoint_sets))].copy()
+        unnamed_df = metric_df[(metric_df['Metric'] == metric) & (metric_df['Filter Set'].isin(unnamed_keypoint_sets))].copy()
+        
+        if named_df.empty and unnamed_df.empty:
+            continue
+
+        frames = []
+        for df, group_name, filter_sets in [(named_df, 'Named', named_keypoint_sets), 
+                                             (unnamed_df, 'Unnamed', unnamed_keypoint_sets)]:
+            if df.empty:
+                continue
+                
+            # Remove rows with missing values
+            df = df.dropna(subset=['Value'])
+
+            # Add display names
+            df['Filter Set Display'] = df['Filter Set'].map(FILTER_SET_DISPLAY_NAMES)
+            df['Behavior Display'] = df['Behavior'].map(BEHAVIOR_DISPLAY_NAMES)
+            df['Group'] = group_name
+
+            # Set categorical order for behaviors
+            if behavior_order:
+                df['Behavior'] = pd.Categorical(df['Behavior'], categories=behavior_order, ordered=True)
+                behavior_display_order = [BEHAVIOR_DISPLAY_NAMES.get(b, b) for b in behavior_order]
+                df['Behavior Display'] = pd.Categorical(df['Behavior Display'], categories=behavior_display_order, ordered=True)
+
+            # Order filter sets
+            preferred_display_order = [FILTER_SET_DISPLAY_NAMES.get(fs, fs) for fs in filter_sets]
+            df['Filter Set Display'] = pd.Categorical(
+                df['Filter Set Display'], categories=preferred_display_order, ordered=True
+            )
+
+            # Aggregate for bars
+            if 'Std' in df.columns or 'Sem' in df.columns:
+                df_agg = (
+                    df.groupby(['Behavior', 'Behavior Display', 'Filter Set', 'Filter Set Display', 'Group'], observed=True)
+                      .agg({'Value': 'mean', ('Std' if 'Std' in df.columns else 'Sem'): 'mean'})
+                      .reset_index()
+                )
+            else:
+                df_agg = (
+                    df.groupby(['Behavior', 'Behavior Display', 'Filter Set', 'Filter Set Display', 'Group'], observed=True)
+                      .agg({'Value': 'mean'})
+                      .reset_index()
+                )
+
+            frames.append(df_agg)
+
+        if not frames:
+            continue
+            
+        combined_df = pd.concat(frames, ignore_index=True)
+        combined_df['Group'] = pd.Categorical(combined_df['Group'], categories=['Named', 'Unnamed'], ordered=True)
+
+        # Ensure consistent behavior ordering across both groups
+        if behavior_order:
+            behavior_display_order = [BEHAVIOR_DISPLAY_NAMES.get(b, b) for b in behavior_order]
+            # Set categorical order for all behaviors, even if not present in data
+            combined_df['Behavior Display'] = pd.Categorical(
+                combined_df['Behavior Display'], 
+                categories=behavior_display_order, 
+                ordered=True
+            )
+            n_behaviors = len(behavior_display_order)
+        else:
+            n_behaviors = combined_df['Behavior Display'].nunique()
+
+        # Compute error bars if available
+        err_col = 'Std' if 'Std' in combined_df.columns else ('Sem' if 'Sem' in combined_df.columns else None)
+        if err_col:
+            combined_df['ymin'] = (combined_df['Value'] - combined_df[err_col]).clip(lower=0, upper=1)
+            combined_df['ymax'] = (combined_df['Value'] + combined_df[err_col]).clip(lower=0, upper=1)
+
+        # Get all unique filter sets for color mapping
+        all_filter_sets = list(dict.fromkeys(named_keypoint_sets + unnamed_keypoint_sets))
+        all_display_order = [FILTER_SET_DISPLAY_NAMES.get(fs, fs) for fs in all_filter_sets]
+        color_vals = color_values_for(all_display_order, COLOR_MAP)
+
+        # Calculate number of behaviors for proper sizing
+        plot_width = max(14, n_behaviors * 1.8)  # At least 1.8 inches per behavior
+        plot_height = 8  # Fixed height for 2 groups
+
+        # Create the plot with two rows (Group) and facets for behaviors
+        plot = (
+            p9.ggplot(combined_df, p9.aes(x='Filter Set Display', y='Value', fill='Filter Set Display')) +
+            p9.geom_bar(stat='identity', width=0.7) +
+            (p9.geom_errorbar(p9.aes(ymin='ymin', ymax='ymax'), width=0.2, size=0.5)
+             if 'ymin' in combined_df.columns else p9.theme()) +
+            p9.scale_fill_manual(values=color_vals, limits=all_display_order, name='Keypoint Sets') +
+            p9.labs(
+                title=f'{metric.capitalize()} Values by Behavior - Keypoint Sets Only',
+                x='',
+                y=f'{metric.capitalize()} Value'
+            ) +
+            p9.facet_grid(
+                'Group ~ Behavior',
+                scales='free_x',
+                labeller=p9.labeller(Behavior=lambda b: BEHAVIOR_DISPLAY_NAMES.get(b, b))
+            ) +
+            p9.ylim(0, 1) +
+            COMMON_THEME +
+            p9.theme(
+                axis_text_x=p9.element_text(size=10, angle=30, ha='right'),  # Show x labels, rotated
+                axis_text_y=p9.element_text(size=14),
+                axis_title_y=p9.element_text(size=16),
+                strip_text_x=p9.element_text(size=16, face='bold'),  # Bigger behavior labels
+                strip_text_y=p9.element_text(size=16, face='bold'),  # Bigger group labels
+                legend_title=p9.element_text(size=16, face='bold'),  # Bigger legend title
+                legend_text=p9.element_text(size=14),  # Bigger legend text
+                legend_position='bottom',
+                plot_title=p9.element_text(size=18, face='bold', margin={'b': 6}),
+                panel_spacing=0.08  # Reduced spacing between panels
+            )
+        )
+
+        out_name = f'{metric}_combined_bar_named_unnamed_keypoints_only.svg'
+        plot.save(os.path.join(output_dir, out_name), width=plot_width, height=plot_height)
 
 # plotting function
 def create_plots_for_filter_sets(filter_sets, group_name, output_dir, behavior_order=None):
@@ -320,9 +613,30 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Plot all behaviors for keypoint/segmentation subsets.")
     parser.add_argument('--output_dir', type=str, required=True,
                         help='Directory to save output plots')
+    parser.add_argument(
+        '--plots',
+        nargs='+',
+        choices=['all', 'standard', 'dot', 'improved', 'combined'],
+        default=['all'],
+        help=(
+            "Which plot groups to generate. "
+            "'standard': original bar/ranked plots per group; "
+            "'dot': keypoint-only dot plots; "
+            "'improved': single-row keypoint bar plots (no segmentation); "
+            "'combined': named vs unnamed stacked plot. "
+            "Use 'all' (default) to generate everything."
+        )
+    )
     args = parser.parse_args()
     output_dir = args.output_dir
     os.makedirs(output_dir, exist_ok=True)
+
+    plot_choices = set(args.plots)
+    run_all = 'all' in plot_choices
+    run_standard = run_all or 'standard' in plot_choices
+    run_dot = run_all or 'dot' in plot_choices
+    run_improved = run_all or 'improved' in plot_choices
+    run_combined = run_all or 'combined' in plot_choices
 
     metric_df = load_behavior_metrics(
         DATA_FOLDER,
@@ -338,10 +652,21 @@ if __name__ == "__main__":
         df_to_save = metric_df.drop(columns=['Offset', 'Window Set'], errors='ignore')
         df_to_save.to_csv(metrics_csv_path, index=False)
     
-    create_plots_for_filter_sets(NAMED_KEYPOINT_SETS, "named", output_dir, BEHAVIOR_ORDER)
-    create_plots_for_filter_sets(OTHER_KEYPOINT_SETS, "other", output_dir, BEHAVIOR_ORDER)
+    if run_standard:
+        create_plots_for_filter_sets(NAMED_KEYPOINT_SETS, "named", output_dir, BEHAVIOR_ORDER)
+        create_plots_for_filter_sets(OTHER_KEYPOINT_SETS, "other", output_dir, BEHAVIOR_ORDER)
 
-    # New dot plots: keypoint subsets only, per metric
-    create_behavior_dot_plots(NAMED_KEYPOINT_SETS, "named", output_dir, BEHAVIOR_ORDER, jitter=False)
-    create_behavior_dot_plots(OTHER_KEYPOINT_SETS, "other", output_dir, BEHAVIOR_ORDER, jitter=False)
+    if run_dot:
+        # New dot plots: keypoint subsets only, per metric
+        create_behavior_dot_plots(NAMED_KEYPOINT_SETS, "named", output_dir, BEHAVIOR_ORDER, jitter=False)
+        create_behavior_dot_plots(OTHER_KEYPOINT_SETS, "other", output_dir, BEHAVIOR_ORDER, jitter=False)
+
+    if run_improved:
+        # New improved bar plots: keypoint subsets only (no segmentation), with larger labels and legend
+        create_improved_bar_plots_no_seg(NAMED_KEYPOINT_SETS, "named", output_dir, BEHAVIOR_ORDER)
+        create_improved_bar_plots_no_seg(OTHER_KEYPOINT_SETS, "other", output_dir, BEHAVIOR_ORDER)
+
+    if run_combined:
+        # Combined bar plots: one row for named, one row for unnamed
+        create_combined_bar_plots_no_seg(NAMED_KEYPOINT_SETS, OTHER_KEYPOINT_SETS, output_dir, BEHAVIOR_ORDER)
 
