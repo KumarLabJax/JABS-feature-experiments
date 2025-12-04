@@ -592,33 +592,68 @@ def create_behavior_faceted_offset_plots_filterset_rows(output_dir, behavior_ord
         data['Behavior_Display'] = data['Behavior'].map(BEHAVIOR_DISPLAY_NAMES)
         behavior_display_order = [BEHAVIOR_DISPLAY_NAMES.get(b, b) for b in (behavior_order or [])]
         data['Behavior_Display'] = pd.Categorical(data['Behavior_Display'], categories=behavior_display_order, ordered=True)
+        
+        # Create combined facet variable for wrapping: Filter Set + Behavior
+        # This allows us to have 4 behaviors per row while maintaining filter set distinction
+        data['Facet_Label'] = data['Filter_Set_Facet'] + ' - ' + data['Behavior_Display'].astype(str)
+        # Create ordered list for proper sorting: Keypoints behaviors first, then Segmentation behaviors
+        facet_order = []
+        for filter_set in ['Keypoints', 'Segmentation']:
+            for behavior in behavior_display_order:
+                facet_order.append(f'{filter_set} - {behavior}')
+        data['Facet_Label'] = pd.Categorical(data['Facet_Label'], categories=facet_order, ordered=True)
+
+        # Create display name mapping for combinations
+        combination_display_map = {
+            'keypoints_jabs': 'Keypoints JABS',
+            'keypoints_jaaba': 'Keypoints JAABA',
+            'keypoints_fft': 'Keypoints FFT',
+            'segmentation_jabs': 'Segmentation JABS',
+            'segmentation_jaaba': 'Segmentation JAABA',
+            'segmentation_fft': 'Segmentation FFT'
+        }
 
         try:
             plot = (
                 p9.ggplot(data, p9.aes(x='Window Set', y='Offset', fill='Combination')) +
                 p9.geom_bar(stat='identity', position='dodge') +
-                p9.scale_fill_manual(values={k: color_map_combined[k] for k in combination_order}, limits=combination_order) +
-                p9.scale_y_continuous(breaks=[-0.1, 0.0, 0.1, 0.2, 0.3, 0.4], limits=(-0.1, 0.4)) +
+                p9.scale_fill_manual(
+                    values={k: color_map_combined[k] for k in combination_order}, 
+                    limits=combination_order,
+                    labels=combination_display_map,
+                    name='Window Sets'
+                ) +
+                p9.scale_y_continuous(breaks=[-0.2, 0.0, 0.2, 0.4], limits=(-0.2, 0.4)) +
                 p9.labs(
                     title=f'Average {metric.capitalize()} Offsets from Baseline — Keypoints (top) vs Segmentation (bottom)',
-                    x='Window Set', y='Average Offset'
+                    x='', y=f'Average {metric.capitalize()} Offset'
                 ) +
-                p9.facet_grid(
-                    'Filter_Set_Facet ~ Behavior_Display',
+                p9.facet_wrap(
+                    '~ Facet_Label',
+                    ncol=4,
                     scales='free_x',
-                    labeller=p9.labeller(Behavior_Display=lambda b: split_behavior_label_3lines(b) if isinstance(b, str) else b)
+                    labeller=p9.labeller(Facet_Label=lambda x: (
+                        split_behavior_label_3lines(x.split(' - ', 1)[1])
+                        if ' - ' in str(x) else str(x)
+                    ))
                 ) +
                 p9.theme_bw() +
                 p9.theme(
                     legend_position="bottom",
-                    axis_text_x=p9.element_text(size=10, angle=90, hjust=1),
-                    axis_text_y=p9.element_text(size=10),
-                    strip_text=p9.element_text(size=12)
+                    axis_text_x=p9.element_blank(),  # No x-axis labels since they are in the legend
+                    axis_text_y=p9.element_text(size=13),
+                    axis_title_y=p9.element_text(size=15),
+                    strip_text=p9.element_text(size=12, face='bold'),
+                    legend_title=p9.element_text(size=16, face='bold'),
+                    legend_text=p9.element_text(size=14),
+                    plot_title=p9.element_text(size=18, face='bold', margin={'b': 6}),
+                    panel_grid_major=p9.element_blank(),
+                    panel_grid_minor=p9.element_blank()
                 ) +
                 p9.geom_hline(yintercept=0, color='blue', linetype='dashed')
             )
             out_path = os.path.join(output_dir, f'behavior_faceted_offset_filterset_rows_{metric}.svg')
-            plot.save(out_path, width=16, height=7)
+            plot.save(out_path, width=8, height=11)
         except Exception as e:
             import traceback
             print(f"Error while plotting behavior-faceted offset values (rows by filter set) for metric {metric}: {e}")

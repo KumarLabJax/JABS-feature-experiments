@@ -29,7 +29,8 @@ from plotting_utils import load_behavior_metrics
 COMMON_THEME = p9.theme_bw() + p9.theme(
     panel_border=p9.element_rect(color='black', size=1),
     panel_grid_major=p9.element_line(color='grey', alpha=0.3),
-    panel_grid_minor=p9.element_blank()
+    panel_grid_minor=p9.element_blank(),
+    text=p9.element_text(family='sans-serif')  # Enforce sans-serif font
 )
 
 # Pastel palette from ColorBrewer Pastel1 and Pastel2
@@ -245,7 +246,7 @@ def create_improved_bar_plots_no_seg(filter_sets, group_name, output_dir, behavi
         # Publication-friendly sizing: target half-page width (~10 inches)
         # Ensure each facet still gets enough width without exceeding 11 inches total.
         plot_width = min(max(9.0, n_cols * 2.2), 11.0)
-        plot_height = max(4.2, 3.7 * n_rows)  # slightly taller panels while keeping rows compact
+        plot_height = max(2.8, 2.5 * n_rows)  # reduced height (2/3 of original)
 
         # Create the plot with improved aesthetics
         plot = (
@@ -279,7 +280,9 @@ def create_improved_bar_plots_no_seg(filter_sets, group_name, output_dir, behavi
                 legend_text=p9.element_text(size=14),  # Bigger legend text
                 legend_position='bottom',
                 plot_title=p9.element_text(size=18, face='bold', margin={'b': 6}),
-                panel_spacing=0.04  # tighter spacing between rows/columns
+                panel_spacing=0.04,  # tighter spacing between rows/columns
+                panel_grid_major=p9.element_blank(),  # Remove grid lines
+                panel_grid_minor=p9.element_blank()  # Remove grid lines
             )
         )
 
@@ -385,7 +388,7 @@ def create_combined_bar_plots_no_seg(named_sets, unnamed_sets, output_dir, behav
 
         # Calculate number of behaviors for proper sizing
         plot_width = max(14, n_behaviors * 1.8)  # At least 1.8 inches per behavior
-        plot_height = 8  # Fixed height for 2 groups
+        plot_height = 5.3  # Fixed height for 2 groups (reduced to 2/3 of original)
 
         # Create the plot with two rows (Group) and facets for behaviors
         plot = (
@@ -416,7 +419,9 @@ def create_combined_bar_plots_no_seg(named_sets, unnamed_sets, output_dir, behav
                 legend_text=p9.element_text(size=14),  # Bigger legend text
                 legend_position='bottom',
                 plot_title=p9.element_text(size=18, face='bold', margin={'b': 6}),
-                panel_spacing=0.08  # Reduced spacing between panels
+                panel_spacing=0.08,  # Reduced spacing between panels
+                panel_grid_major=p9.element_blank(),  # Remove grid lines
+                panel_grid_minor=p9.element_blank()  # Remove grid lines
             )
         )
 
@@ -471,9 +476,9 @@ def create_plots_for_filter_sets(filter_sets, group_name, output_dir, behavior_o
             p9.labs(title=title, x='', y=f'{metric.capitalize()} Value') +
             p9.facet_wrap('~ Behavior', scales='free_x', labeller=p9.labeller(Behavior=lambda x: BEHAVIOR_DISPLAY_NAMES.get(x, x))) +
             p9.ylim(0, 1) +
-            COMMON_THEME + p9.theme(axis_text_x=p9.element_blank(), axis_text_y=p9.element_text(size=12), legend_position='bottom')
+            COMMON_THEME + p9.theme(axis_text_x=p9.element_blank(), axis_text_y=p9.element_text(size=12), legend_position='bottom', panel_grid_major=p9.element_blank(), panel_grid_minor=p9.element_blank())
         )
-        plot.save(os.path.join(output_dir, out_name), width=8, height=8)
+        plot.save(os.path.join(output_dir, out_name), width=8, height=5.3)
 
     def save_ranked(df_in, order_list, values_list, title, out_name):
         ranked_df = build_ranked_df(df_in, order_list)
@@ -566,7 +571,21 @@ def create_plots_for_filter_sets(filter_sets, group_name, output_dir, behavior_o
                            .agg({'Value': 'mean', ('Std' if 'Std' in df_with_seg.columns else 'Sem'): 'mean'})
                            .reset_index()
             )
-        highlight_map = {name: (COLOR_MAP.get(name, '#CCCCCC') if name == 'Segmentation' else '#B3B3B3') for name in order_with_seg}
+        # ColorBrewer Blues palette (darker shades for better visibility)
+        # Using Blues palette: #DEEBF7, #C6DBEF, #9ECAE1, #6BAED6, #4292C6, #2171B5, #08519C, #08306B
+        blues_palette = ['#6BAED6', '#4292C6', '#2171B5', '#08519C', '#08306B', '#9ECAE1', '#C6DBEF', '#DEEBF7']
+        # Get keypoint sets (excluding segmentation)
+        keypoint_sets = [name for name in order_with_seg if name != 'Segmentation']
+        # Create color map: blue shades for keypoints, red for segmentation
+        highlight_map = {}
+        for name in order_with_seg:
+            if name == 'Segmentation':
+                highlight_map[name] = '#DC143C'  # Crimson red
+            else:
+                # Assign blue shades to keypoint sets based on their position in keypoint_sets
+                keypoint_idx = keypoint_sets.index(name)
+                blue_idx = keypoint_idx % len(blues_palette)
+                highlight_map[name] = blues_palette[blue_idx]
         vals_hl = color_values_for(order_with_seg, highlight_map)
         save_bar(
             df_with_seg,

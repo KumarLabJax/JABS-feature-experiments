@@ -13,14 +13,14 @@ METRICS = ['accuracy', 'precision', 'recall', 'f1', 'roc_auc']
 
 # Named keypoint sets for filter group analysis
 NAMED_KEYPOINT_SETS = [
-    'keypoints', 'segmentation', 'mars_no_front_paws_no_center_spine', 
-    'sun_wang_paper_mars_no_tail', 'moseq_no_paws_no_tail'
+    'keypoints', 'mars_no_front_paws_no_center_spine', 'moseq_no_paws_no_tail',
+    'sun_wang_paper_mars_no_tail', 'segmentation'
 ]
 
 # Other keypoint sets for filter group analysis
 OTHER_KEYPOINT_SETS = [
-    'keypoints', 'segmentation', 'nose_butt', 'no_ears', 
-    'no_tail', 'no_paws', 'paws_and_nose', 'no_nose_no_tail'
+    'keypoints', 'no_tail', 'no_ears', 'no_nose_no_tail',
+    'no_paws', 'paws_and_nose', 'nose_butt', 'segmentation'
 ]
 
 # Order to plot behaviors in figures
