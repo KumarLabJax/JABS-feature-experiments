@@ -9,7 +9,7 @@ from feature_filtering import all_keypoint_subsets, keypoint_regex
 keypoint_idxs = {key: i for i, key in enumerate(keypoint_regex.keys())}
 
 frame = 10
-pose_file = '/media/bgeuther/Storage/TempStorage/grooming/BackTracked_Data_ForJABS_2021/2009_pose_est_v6.h5'
+pose_file = '/projects/kumar-lab/choij/cvpr_2024/behavior_exported_classifiers/outfiles/2009_pose_est_v6.h5'
 
 with h5py.File(pose_file, 'r') as f:
 	pose = f['poseest/points'][frame, 0, :, :]
@@ -120,7 +120,7 @@ def plot_seg(seg_data: np.ndarray, size: Optional[int] = 1) -> p9.ggplot:
 	trimmed_contours = [trim_contour(seg_data[i]) for i in range(seg_data.shape[0])]
 	plot_df = []
 	for i, c in enumerate(trimmed_contours):
-		tmp_df = pd.DataFrame({'x': c[:, 0], 'y': c[:, 1], 'idx': i})
+		tmp_df = pd.DataFrame({'x': c[:, 1], 'y': c[:, 0], 'idx': i})
 		tmp_df['xend'], tmp_df['yend'] = np.split(np.roll(tmp_df[['x', 'y']].values, 1, axis=0), 2, axis=1)
 		plot_df.append(tmp_df)
 	plot_df = pd.concat(plot_df)
@@ -149,9 +149,9 @@ def trim_contour(contour_data: np.ndarray, default: int = -1) -> np.ndarray:
 	return contour_data[~detected_pads, :]
 
 
-size = 7.5
+size = 12
 egocentric_pose = make_egocentric_points(pose)
-plot_pose(egocentric_pose, [], hidden_color='lightgray', size=size).save('JABS_Skeleton.svg')
+plot_pose(egocentric_pose, [], hidden_color='gray', size=size).save('JABS_Skeleton.svg')
 for subset_key, subset_list in all_keypoint_subsets.items():
 	if subset_key == 'sun_wang_paper_mars_no_tail':
 		skeleton = SUN_SKELETON
@@ -162,7 +162,7 @@ for subset_key, subset_list in all_keypoint_subsets.items():
 	else:
 		skeleton = JABS_SKELETON
 	keypoints_to_remove = [idx for key, idx in keypoint_idxs.items() if key not in subset_list]
-	plot = plot_pose(egocentric_pose, keypoints_to_remove, skeleton, hidden_color='lightgray', size=size)
+	plot = plot_pose(egocentric_pose, keypoints_to_remove, skeleton, hidden_color='gray', size=size)
 	# print(plot)
 	plot.save(f'{subset_key}_Skeleton.svg')
 
