@@ -467,18 +467,50 @@ def create_plots_for_filter_sets(filter_sets, group_name, output_dir, behavior_o
             # Assume one row per Behavior x Filter Set Display at this stage; compute bounds directly
             df_loc['ymin'] = (df_loc['Value'] - df_loc[err_col]).clip(lower=0, upper=1)
             df_loc['ymax'] = (df_loc['Value'] + df_loc[err_col]).clip(lower=0, upper=1)
+        
+        # Calculate number of unique behaviors and adjust layout (matching improved bar plots)
+        n_behaviors = df_loc['Behavior'].nunique()
+        n_rows = 1 if n_behaviors <= 5 else 2
+        n_cols = math.ceil(n_behaviors / n_rows)
+        
+        # Publication-friendly sizing: target half-page width (~10 inches)
+        # Ensure each facet still gets enough width without exceeding 11 inches total.
+        plot_width = min(max(9.0, n_cols * 2.2), 11.0)
+        plot_height = max(2.8, 2.5 * n_rows)  # reduced height (2/3 of original)
+        
         plot = (
             p9.ggplot(df_loc, p9.aes(x='Filter Set Display', y='Value', fill='Filter Set Display')) +
-            p9.geom_bar(stat='identity') +
-            (p9.geom_errorbar(p9.aes(ymin='ymin', ymax='ymax'), width=0.2)
+            p9.geom_bar(stat='identity', width=0.7) +
+            (p9.geom_errorbar(p9.aes(ymin='ymin', ymax='ymax'), width=0.2, size=0.5)
              if 'ymin' in df_loc.columns else p9.theme()) +
-            p9.scale_fill_manual(values=values_list, limits=order_list, name='Filter Sets') +
+            p9.scale_fill_manual(values=values_list, limits=order_list, name='Representation Sets') +
             p9.labs(title=title, x='', y=f'{metric.capitalize()} Value') +
-            p9.facet_wrap('~ Behavior', scales='free_x', labeller=p9.labeller(Behavior=lambda x: BEHAVIOR_DISPLAY_NAMES.get(x, x))) +
+            p9.facet_wrap(
+                '~ Behavior',
+                scales='free_x',
+                nrow=n_rows,
+                labeller=p9.labeller(
+                    Behavior=lambda b: split_behavior_label_3lines(BEHAVIOR_DISPLAY_NAMES.get(b, b))
+                )
+            ) +
             p9.ylim(0, 1) +
-            COMMON_THEME + p9.theme(axis_text_x=p9.element_blank(), axis_text_y=p9.element_text(size=12), legend_position='bottom', panel_grid_major=p9.element_blank(), panel_grid_minor=p9.element_blank())
+            COMMON_THEME +
+            p9.theme(
+                figure_size=(plot_width, plot_height),
+                axis_text_x=p9.element_blank(),  # No x-axis labels since we have a legend
+                axis_text_y=p9.element_text(size=13),
+                axis_title_y=p9.element_text(size=15),
+                strip_text=p9.element_text(size=12, face='bold', margin={'t': 2, 'b': 2}, hjust=0.5),  # Smaller behavior titles, centered
+                legend_title=p9.element_text(size=16, face='bold'),  # Bigger legend title
+                legend_text=p9.element_text(size=14),  # Bigger legend text
+                legend_position='bottom',
+                plot_title=p9.element_text(size=18, face='bold', margin={'b': 6}),
+                panel_spacing=0.04,  # tighter spacing between rows/columns
+                panel_grid_major=p9.element_blank(),  # Remove grid lines
+                panel_grid_minor=p9.element_blank()  # Remove grid lines
+            )
         )
-        plot.save(os.path.join(output_dir, out_name), width=8, height=5.3)
+        plot.save(os.path.join(output_dir, out_name), width=plot_width, height=plot_height)
 
     def save_ranked(df_in, order_list, values_list, title, out_name):
         ranked_df = build_ranked_df(df_in, order_list)
@@ -493,7 +525,7 @@ def create_plots_for_filter_sets(filter_sets, group_name, output_dir, behavior_o
             p9.ggplot(ranked_df, p9.aes(x='Value', y='Filter Set Ordered', color='Filter Set Display')) +
             p9.geom_segment(p9.aes(x=0, xend='Value', y='Filter Set Ordered', yend='Filter Set Ordered', color='Filter Set Display'), size=0.6) +
             p9.geom_point(size=2.5, alpha=0.95) +
-            p9.scale_color_manual(values=values_list, limits=order_list, name='Filter Sets') +
+            p9.scale_color_manual(values=values_list, limits=order_list, name='Representation Sets') +
             p9.scale_x_continuous(limits=(0, 1)) +
             p9.labs(title=title, x=f'{metric.capitalize()} Value', y='') +
             p9.facet_wrap('~ Behavior', scales='free_y', ncol=1, labeller=p9.labeller(Behavior=lambda x: BEHAVIOR_DISPLAY_NAMES.get(x, x))) +
