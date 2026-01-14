@@ -9,7 +9,7 @@ from feature_filtering import all_keypoint_subsets, keypoint_regex
 keypoint_idxs = {key: i for i, key in enumerate(keypoint_regex.keys())}
 
 frame = 10
-pose_file = '/projects/kumar-lab/choij/cvpr_2024/behavior_exported_classifiers/outfiles/2009_pose_est_v6.h5'
+pose_file = '/projects/kumar-lab/choij/cvpr_2024/behavior_exported_classifiers/outfiles/keypoint_pose_sets/2009_pose_est_v6.h5'
 
 with h5py.File(pose_file, 'r') as f:
 	pose = f['poseest/points'][frame, 0, :, :]
@@ -151,7 +151,7 @@ def trim_contour(contour_data: np.ndarray, default: int = -1) -> np.ndarray:
 
 size = 12
 egocentric_pose = make_egocentric_points(pose)
-plot_pose(egocentric_pose, [], hidden_color='gray', size=size).save('JABS_Skeleton.svg')
+plot_pose(egocentric_pose, [], hidden_color='gray', size=size).save('JABS_Skeleton.pdf')
 for subset_key, subset_list in all_keypoint_subsets.items():
 	if subset_key == 'sun_wang_paper_mars_no_tail':
 		skeleton = SUN_SKELETON
@@ -164,7 +164,7 @@ for subset_key, subset_list in all_keypoint_subsets.items():
 	keypoints_to_remove = [idx for key, idx in keypoint_idxs.items() if key not in subset_list]
 	plot = plot_pose(egocentric_pose, keypoints_to_remove, skeleton, hidden_color='gray', size=size)
 	# print(plot)
-	plot.save(f'{subset_key}_Skeleton.svg')
+	plot.save(f'{subset_key}_Skeleton.pdf')
 
 
-plot_seg(segmentation, size=size / 2).save('Segmentation.svg')
+plot_seg(segmentation, size=size / 2).save('Segmentation.pdf')

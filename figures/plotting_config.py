@@ -25,9 +25,14 @@ OTHER_KEYPOINT_SETS = [
 
 # Order to plot behaviors in figures
 BEHAVIOR_ORDER = [
-    "rearing_supported", "rearing_unsupported", "scratch", 
-    "left_turn", "right_turn", "Supported", "Unsupported", 
-    "grooming"
+    "rearing_supported",      # JABS Supported Rearing
+    "rearing_unsupported",    # JABS Unsupported Rearing
+    "scratch",                # Scratch
+    "left_turn",              # Left Turn
+    "right_turn",             # Right Turn
+    "Supported",              # Sturman Supported Rearing
+    "Unsupported",            # Sturman Unsupported Rearing
+    "grooming"                # Grooming
 ]
 
 # Hard-coded training data counts for each behavior

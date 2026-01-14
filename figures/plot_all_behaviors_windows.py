@@ -5,7 +5,7 @@ import os
 import pandas as pd
 import numpy as np
 import plotnine as p9
-from plotting_config import DATA_FOLDER, METRICS, BEHAVIOR_ORDER, TRAINING_DATA_COUNTS, BEHAVIOR_DISPLAY_NAMES
+from plotting_config import DATA_FOLDER, BEHAVIOR_ORDER, TRAINING_DATA_COUNTS, BEHAVIOR_DISPLAY_NAMES
 from plotting_utils import (load_behavior_metrics, get_color_map, filter_and_prepare_data, 
                           create_base_plot, create_faceted_plot)
 import argparse
@@ -50,9 +50,10 @@ KEYPOINT_SET = 'keypoints'
 SEGMENTATION_SET = 'segmentation'
 
 # Use the imported function to load the results for both keypoint and segmentation sets, for all window sets
+METRIC = 'f1'
 metric_df = load_behavior_metrics(
     DATA_FOLDER,
-    METRICS,
+    [METRIC],
     [KEYPOINT_SET, SEGMENTATION_SET],
     TRAINING_DATA_COUNTS
 )
@@ -69,34 +70,34 @@ def create_separate_offset_plots(output_dir, behavior_order=None):
     Outputs:
         Plots saved to output_dir
     """
-    for metric in METRICS:
-        for filter_set in [KEYPOINT_SET, SEGMENTATION_SET]:
-            # Filter data for this metric and filter set, excluding base and jabs_and_fft
-            metric_df_filtered = metric_df[(metric_df['Metric'] == metric)]
-            data = filter_and_prepare_data(
-                metric_df_filtered, filter_set, behavior_order, 
-                exclude_window_sets=['base', 'jabs_and_fft']
+    metric = METRIC
+    for filter_set in [KEYPOINT_SET, SEGMENTATION_SET]:
+        # Filter data for this metric and filter set, excluding base and jabs_and_fft
+        metric_df_filtered = metric_df[(metric_df['Metric'] == metric)]
+        data = filter_and_prepare_data(
+            metric_df_filtered, filter_set, behavior_order, 
+            exclude_window_sets=['base', 'jabs_and_fft']
+        )
+        
+        if data.empty:
+            print(f"No valid data available for {metric} in {filter_set}. Skipping plot.")
+            continue
+        
+        color_map = get_color_map(filter_set)
+        
+        try:
+            plot = create_base_plot(
+                data, 'Behavior', 'Offset', 'Combination', color_map,
+                title=f'Average {metric.capitalize()} Offset from Baseline - {filter_set.capitalize()}',
+                y_label='Average Offset',
+                y_limits=(-0.1, 0.4),
+                y_breaks=np.arange(-0.1, 0.4, 0.1),
+                add_hline=True
             )
-            
-            if data.empty:
-                print(f"No valid data available for {metric} in {filter_set}. Skipping plot.")
-                continue
-            
-            color_map = get_color_map(filter_set)
-            
-            try:
-                plot = create_base_plot(
-                    data, 'Behavior', 'Offset', 'Combination', color_map,
-                    title=f'Average {metric.capitalize()} Offset from Baseline - {filter_set.capitalize()}',
-                    y_label='Average Offset',
-                    y_limits=(-0.1, 0.4),
-                    y_breaks=np.arange(-0.1, 0.4, 0.1),
-                    add_hline=True
-                )
-                out_path = os.path.join(output_dir, f'average_{metric}_offsets_{filter_set}.svg')
-                plot.save(out_path, width=8, height=4)
-            except Exception as e:
-                print(f"Error while plotting average offset for metric {metric} in {filter_set}: {e}")
+            out_path = os.path.join(output_dir, f'average_{metric}_offsets_{filter_set}.svg')
+            plot.save(out_path, width=8, height=4)
+        except Exception as e:
+            print(f"Error while plotting average offset for metric {metric} in {filter_set}: {e}")
 
 def create_separate_absolute_plots(output_dir, behavior_order=None):
     """
