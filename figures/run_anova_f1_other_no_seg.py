@@ -42,6 +42,7 @@ from plotting_config import (
     NAMED_KEYPOINT_SETS,
     OTHER_KEYPOINT_SETS,
 )
+from anova_plotting_utils import save_anova_results
 
 warnings.filterwarnings('ignore')
 
@@ -289,6 +290,179 @@ def run_oneway_anova_per_behavior(data, behavior_col='Behavior', group_col='Filt
     
     return results
 
+def compute_cld_fixed(groups, significant_pairs):
+    """
+    Compute Compact Letter Display (CLD) for post-hoc test results.
+    
+    Groups that share a letter are NOT significantly different from each other.
+    Groups with NO shared letters ARE significantly different.
+    
+    This implementation uses a greedy algorithm to minimize the number of letters needed.
+    
+    Args:
+        groups: list of group names
+        significant_pairs: list of tuples (group1, group2) that are significantly different
+    
+    Returns:
+        dict mapping group name to CLD string (e.g., 'a', 'ab', 'b', 'bc', etc.)
+    """
+    if not groups:
+        return {}
+    
+    # Convert groups to list if needed
+    groups = list(groups)
+    
+    # Build set of significant pairs for fast lookup (normalized to sorted tuples)
+    sig_set = set()
+    for g1, g2 in significant_pairs:
+        sig_set.add(tuple(sorted([g1, g2])))
+    
+    # Helper function to check if two groups are NOT significantly different
+    def not_significantly_different(g1, g2):
+        return tuple(sorted([g1, g2])) not in sig_set
+    
+    # Generate letter labels: a, b, c, ..., z, aa, ab, ...
+    import string
+    letters_base = string.ascii_lowercase
+    
+    def get_letter(idx):
+        """Get letter at index idx, supporting unlimited letters."""
+        if idx < len(letters_base):
+            return letters_base[idx]
+        # For indices beyond 'z', use combinations: aa, ab, ac, ...
+        n_base = len(letters_base)
+        result = ''
+        n = idx
+        while True:
+            result = letters_base[n % n_base] + result
+            n = n // n_base - 1
+            if n < 0:
+                break
+        return result
+    
+    # Initialize: each group starts with empty set of letters
+    group_letters = {g: set() for g in groups}
+    
+    # Strategy: For each letter, assign it to a maximal set of groups that are
+    # pairwise NOT significantly different from each other
+    letter_idx = 0
+    unassigned_groups = set(groups)
+    
+    while unassigned_groups:
+        current_letter = get_letter(letter_idx)
+        
+        # Find a maximal set of groups that can share this letter
+        # Start with all unassigned groups and greedily build a clique
+        candidates = list(unassigned_groups)
+        
+        if not candidates:
+            break
+        
+        # Greedy approach: start with first candidate and add compatible groups
+        current_group_set = [candidates[0]]
+        
+        for candidate in candidates[1:]:
+            # Check if candidate is compatible with all groups in current_group_set
+            compatible = True
+            for existing_group in current_group_set:
+                if not not_significantly_different(candidate, existing_group):
+                    compatible = False
+                    break
+            
+            if compatible:
+                current_group_set.append(candidate)
+        
+        # Assign current letter to all groups in current_group_set
+        for group in current_group_set:
+            group_letters[group].add(current_letter)
+            # Remove from unassigned if this is their first letter
+            unassigned_groups.discard(group)
+        
+        letter_idx += 1
+        
+        # Safety check: prevent infinite loops
+        if letter_idx > len(groups) * 10:
+            # Assign unique letters to any remaining unassigned groups
+            for group in unassigned_groups:
+                group_letters[group].add(get_letter(letter_idx))
+                letter_idx += 1
+            break
+    
+    # Also need to ensure that groups that ARE NOT significantly different DO share at least one letter
+    # The above algorithm handles unassigned groups, but we need to verify all pairs
+    max_iterations = len(groups) * 5
+    iteration = 0
+    
+    while iteration < max_iterations:
+        iteration += 1
+        needs_fix = False
+        
+        # Check all pairs of groups that should share a letter but don't
+        for i, g1 in enumerate(groups):
+            for g2 in groups[i+1:]:
+                if not_significantly_different(g1, g2):
+                    # These groups should share at least one letter
+                    if not group_letters[g1].intersection(group_letters[g2]):
+                        # They don't share any letters - we need to fix this
+                        needs_fix = True
+                        
+                        # Find a letter that g1 has and check if g2 can have it
+                        assigned = False
+                        for letter in group_letters[g1]:
+                            # Check if g2 can have this letter
+                            can_assign = True
+                            for other_group in groups:
+                                if other_group == g2:
+                                    continue
+                                if letter in group_letters[other_group]:
+                                    # Check if g2 and other_group are significantly different
+                                    if not not_significantly_different(g2, other_group):
+                                        can_assign = False
+                                        break
+                            
+                            if can_assign:
+                                group_letters[g2].add(letter)
+                                assigned = True
+                                break
+                        
+                        # If we couldn't assign any of g1's letters to g2, try g2's letters for g1
+                        if not assigned:
+                            for letter in group_letters[g2]:
+                                can_assign = True
+                                for other_group in groups:
+                                    if other_group == g1:
+                                        continue
+                                    if letter in group_letters[other_group]:
+                                        if not not_significantly_different(g1, other_group):
+                                            can_assign = False
+                                            break
+                                
+                                if can_assign:
+                                    group_letters[g1].add(letter)
+                                    assigned = True
+                                    break
+                        
+                        # If still not assigned, create a new letter for both
+                        if not assigned:
+                            new_letter = get_letter(letter_idx)
+                            letter_idx += 1
+                            group_letters[g1].add(new_letter)
+                            group_letters[g2].add(new_letter)
+        
+        if not needs_fix:
+            break
+    
+    # Convert sets to sorted strings
+    result = {}
+    for group in groups:
+        if group_letters[group]:
+            result[group] = ''.join(sorted(group_letters[group]))
+        else:
+            # Fallback: assign a unique letter
+            result[group] = get_letter(groups.index(group))
+    
+    return result
+
 def run_mixed_anova(data, behavior_col='Behavior', group_col='Filter Set Display', value_col='f1'):
     """
     Run mixed-effects ANOVA across all behaviors.
@@ -322,10 +496,10 @@ def run_mixed_anova(data, behavior_col='Behavior', group_col='Filter Set Display
 def save_comprehensive_anova_results(anova_results, group_name, output_dir):
     """
     Save comprehensive ANOVA and Tukey post-hoc results to CSV, TXT, and JSON files.
+    
     Includes both summary table and detailed pairwise comparisons.
     """
     import os
-    from anova_plotting_utils import save_anova_results
     
     if not anova_results:
         return
@@ -334,6 +508,8 @@ def save_comprehensive_anova_results(anova_results, group_name, output_dir):
     
     # Create comprehensive results table (summary)
     rows = []
+    cld_by_behavior = {}  # Store CLD for later use in detailed tables
+    
     for behavior, result in anova_results.items():
         if 'error' in result:
             continue
@@ -348,10 +524,20 @@ def save_comprehensive_anova_results(anova_results, group_name, output_dir):
         # Get all pairwise comparisons from Tukey
         pairwise_pvals = result.get('pairwise_pvalues', {})
         sig_pairs = result.get('significant_pairs', [])
+        groups = result.get('groups', [])
+        summary_stats = result.get('summary_stats', {})
+        
+        # Compute Compact Letter Display (CLD)
+        posthoc = result.get('posthoc', {})
+        if not posthoc.get('skipped', False) and groups:
+            # Use fixed CLD implementation
+            cld = compute_cld_fixed(groups, sig_pairs)
+            cld_by_behavior[behavior] = cld
+        else:
+            cld_by_behavior[behavior] = {}
         
         # Format significant pairs
         # Check if Tukey was skipped (ANOVA not significant)
-        posthoc = result.get('posthoc', {})
         if posthoc.get('skipped', False):
             sig_comp_str = "N/A (ANOVA not significant, post-hoc tests not performed)"
         elif sig_pairs:
@@ -396,6 +582,59 @@ def save_comprehensive_anova_results(anova_results, group_name, output_dir):
             f.write("Post-hoc tests are only performed when ANOVA is significant (p < 0.05).\n")
             f.write("See detailed pairwise comparisons table for all pairs (when ANOVA was significant).\n")
         print(f"  Saved summary formatted table to: {txt_path}")
+        
+        # Create a table with means and CLD (Compact Letter Display)
+        cld_table_rows = []
+        for behavior, result in anova_results.items():
+            if 'error' in result:
+                continue
+            
+            behavior_display = BEHAVIOR_DISPLAY_NAMES.get(behavior, behavior)
+            summary_stats = result.get('summary_stats', {})
+            cld = cld_by_behavior.get(behavior, {})
+            
+            # Create a row for each group
+            for kp_set_name, stats in summary_stats.items():
+                mean = stats.get('mean', np.nan)
+                sem = stats.get('sem', np.nan)
+                n = stats.get('n', 0)
+                cld_letter = cld.get(kp_set_name, '')
+                
+                cld_table_rows.append({
+                    'Behavior': behavior_display,
+                    'Keypoint Set': kp_set_name,
+                    'Mean': f"{mean:.4f}" if not np.isnan(mean) else "N/A",
+                    'SEM': f"{sem:.4f}" if not np.isnan(sem) else "N/A",
+                    'N': n,
+                    'CLD': cld_letter
+                })
+        
+        if cld_table_rows:
+            df_cld = pd.DataFrame(cld_table_rows)
+            
+            # Sort by behavior order if available
+            if BEHAVIOR_ORDER:
+                behavior_to_idx = {BEHAVIOR_DISPLAY_NAMES.get(b, b): i for i, b in enumerate(BEHAVIOR_ORDER)}
+                df_cld['_sort_key'] = df_cld['Behavior'].map(lambda x: behavior_to_idx.get(x, 999))
+                df_cld = df_cld.sort_values(['_sort_key', 'Keypoint Set']).drop(columns=['_sort_key'])
+            
+            # Save CLD table as CSV
+            cld_csv_path = os.path.join(output_dir, f'means_with_cld_{group_name}.csv')
+            df_cld.to_csv(cld_csv_path, index=False)
+            print(f"  Saved means with CLD to: {cld_csv_path}")
+            
+            # Save CLD table as formatted text
+            cld_txt_path = os.path.join(output_dir, f'means_with_cld_{group_name}.txt')
+            with open(cld_txt_path, 'w') as f:
+                f.write(f"Mean F1 Scores with Compact Letter Display (CLD) - {group_name.capitalize()} Keypoint Sets\n")
+                f.write("=" * 120 + "\n\n")
+                f.write("Groups that share a letter are not significantly different (Tukey HSD, p >= 0.05).\n")
+                f.write("Groups with no shared letters are significantly different (p < 0.05).\n")
+                f.write("CLD is only shown for behaviors where ANOVA was significant.\n\n")
+                f.write(df_cld.to_string(index=False))
+                f.write("\n\n")
+                f.write("Note: Mean ± SEM (standard error of the mean) are shown.\n")
+            print(f"  Saved means with CLD formatted table to: {cld_txt_path}")
         
         # Create detailed pairwise comparisons table (ALL pairs, not just significant)
         pairwise_rows = []
@@ -509,7 +748,7 @@ def save_comprehensive_anova_results(anova_results, group_name, output_dir):
                 df_pub.to_csv(pub_csv_path, index=False)
                 print(f"  Saved publication-ready table to: {pub_csv_path}")
                 
-                # Also save as LaTeX table format
+                # Also save as LaTeX table format (pairwise comparisons)
                 pub_latex_path = os.path.join(output_dir, f'publication_table_{group_name}.tex')
                 with open(pub_latex_path, 'w') as f:
                     f.write("\\begin{table}[h]\n")
@@ -532,6 +771,47 @@ def save_comprehensive_anova_results(anova_results, group_name, output_dir):
                 print(f"  Saved LaTeX table to: {pub_latex_path}")
             else:
                 print(f"  No significant pairwise comparisons found for {group_name} group")
+        
+        # Create LaTeX table with means and CLD (publication-ready)
+        if cld_table_rows:
+            cld_latex_path = os.path.join(output_dir, f'means_with_cld_{group_name}.tex')
+            with open(cld_latex_path, 'w') as f:
+                f.write("\\begin{table}[h]\n")
+                f.write("\\centering\n")
+                caption = f"\\caption{{Mean F1 scores with compact letter display (CLD) for {group_name.capitalize()} keypoint sets. Groups sharing a letter are not significantly different (Tukey HSD, $p \\geq 0.05$).}}\n"
+                f.write(caption)
+                f.write(f"\\label{{tab:means_cld_{group_name}}}\n")
+                f.write("\\begin{tabular}{llccl}\n")
+                f.write("\\toprule\n")
+                f.write("Behavior & Keypoint Set & Mean & SEM & CLD \\\\\n")
+                f.write("\\midrule\n")
+                
+                # Group by behavior for better formatting
+                current_behavior = None
+                for row in cld_table_rows:
+                    behavior = row['Behavior'].replace('&', '\\&')
+                    kp_set = row['Keypoint Set'].replace('&', '\\&')
+                    mean = row['Mean']
+                    sem = row['SEM']
+                    cld_letter = row['CLD']
+                    
+                    # Add extra space between behaviors
+                    if current_behavior is not None and current_behavior != behavior:
+                        f.write("\\addlinespace\n")
+                    
+                    # Use $^{letter}$ for superscript CLD
+                    if cld_letter:
+                        cld_latex = f"$^{{{cld_letter}}}$"
+                    else:
+                        cld_latex = ""
+                    
+                    f.write(f"{behavior} & {kp_set} & {mean} & {sem} & {cld_latex} \\\\\n")
+                    current_behavior = behavior
+                
+                f.write("\\bottomrule\n")
+                f.write("\\end{tabular}\n")
+                f.write("\\end{table}\n")
+            print(f"  Saved LaTeX means+CLD table to: {cld_latex_path}")
     
     # Save as JSON
     json_path = os.path.join(output_dir, f'anova_results_{group_name}.json')
@@ -828,4 +1108,3 @@ def main():
 
 if __name__ == '__main__':
     main()
-
