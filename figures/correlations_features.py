@@ -1,15 +1,21 @@
-"""
-Correlation analysis using plotnine to perfectly match existing paper plots.
+"""Correlation analysis using plotnine to perfectly match existing paper plots.
+
 Shows impact of 2-keypoint configuration on correlations.
 """
 
-import pandas as pd
 import numpy as np
-from scipy.stats import pearsonr
+import pandas as pd
 import plotnine as p9
 from numpy.polynomial import Polynomial
+from scipy.stats import pearsonr
 
-from plotting_config import BEHAVIOR_DISPLAY_NAMES, BEHAVIOR_ORDER, FILTER_SET_DISPLAY_NAMES, NAMED_KEYPOINT_SETS, OTHER_KEYPOINT_SETS
+from plotting_config import (
+    BEHAVIOR_DISPLAY_NAMES,
+    BEHAVIOR_ORDER,
+    FILTER_SET_DISPLAY_NAMES,
+    NAMED_KEYPOINT_SETS,
+    OTHER_KEYPOINT_SETS,
+)
 
 # Build COLOR_MAP matching plot_all_behaviors_subsets.py
 PASTEL_PALETTE = [
@@ -53,9 +59,25 @@ KEYPOINT_COUNTS = {
     'nose_butt': 2,
 }
 
+# Feature counts (total number of features for each filter set)
+FEATURE_COUNTS = {
+    'keypoints': 1947,
+    'mars_no_front_paws_no_center_spine': 1113,
+    'moseq_no_paws_no_tail': 594,
+    'sun_wang_paper_mars_no_tail': 462,
+    'no_tail': 1446,
+    'no_ears': 1350,
+    'no_nose_no_tail': 987,
+    'no_paws': 921,
+    'paws_and_nose': 501,
+    'nose_butt': 153,
+}
+
 # Prepare data
 f1_data = metric_df[metric_df['Metric'] == 'f1'].copy()
 f1_data['Num_Keypoints'] = f1_data['Filter Set'].map(KEYPOINT_COUNTS)
+# Map feature counts for correlation analyses with feature count on x-axis
+f1_data['Num_Features'] = f1_data['Filter Set'].map(FEATURE_COUNTS)
 
 # Use BEHAVIOR_ORDER from config
 behaviors = BEHAVIOR_ORDER if BEHAVIOR_ORDER else sorted(f1_data['Behavior'].unique())
@@ -138,7 +160,6 @@ facet_labeller = create_facet_labeller(BEHAVIOR_DISPLAY_NAMES)
 
 def prepare_plot_data_with_regressions(data, filter_sets, group_name):
     """Prepare data with regression lines for plotting."""
-    
     # Add sorted behavior column
     plot_data = data.copy()
     plot_data['BehaviorSorted'] = plot_data['Behavior'].map(
@@ -259,6 +280,45 @@ def prepare_plot_data_with_regressions(data, filter_sets, group_name):
     return plot_data, regression_df, annotation_slope_df, annotation_r2_df
 
 
+def prepare_regression_lines_generic_x(data: pd.DataFrame, x_col: str) -> pd.DataFrame:
+    """
+    Prepare regression line data for an arbitrary x-column (e.g., Num_Features).
+
+    This mirrors the logic of prepare_plot_data_with_regressions but only returns
+    the regression line coordinates and does not compute annotations or stats.
+    """
+    regression_data = []
+
+    for behavior in behaviors:
+        if behavior not in data['Behavior'].values:
+            continue
+
+        behavior_data = data[data['Behavior'] == behavior].dropna(
+            subset=[x_col, 'Value']
+        )
+        if len(behavior_data) < 3:
+            continue
+
+        behavior_sorted = sort_key_map.get(behavior, behavior)
+
+        x = behavior_data[x_col].values
+        y = behavior_data['Value'].values
+        p_fit = Polynomial.fit(x, y, 1)
+
+        x_line = np.linspace(x.min(), x.max(), 50)
+        y_line = p_fit(x_line)
+
+        for xi, yi in zip(x_line, y_line, strict=False):
+            regression_data.append({
+                'BehaviorSorted': behavior_sorted,
+                'Behavior': behavior,
+                x_col: xi,
+                'Value': yi,
+            })
+
+    return pd.DataFrame(regression_data)
+
+
 # ============================================================================
 # FIGURE 1: Named Keypoint Sets
 # ============================================================================
@@ -355,6 +415,69 @@ plot_with_legend.save('./plots/correlation_named_plotnine_legend.svg', verbose=F
 
 print("  Saved: correlation_named_plotnine.png/svg")
 
+
+# ============================================================================
+# FIGURE 1b: Named Keypoint Sets - Feature Count on X-axis
+# ============================================================================
+
+print("\nGenerating Panel A (features): Named Keypoint Sets vs. Feature Count...")
+
+named_features_data = named_data.copy()
+named_features_data['BehaviorSorted'] = named_features_data['Behavior'].map(
+    lambda x: sort_key_map.get(x, x)
+)
+named_features_data['Filter Set Display'] = named_features_data['Filter Set'].map(FILTER_SET_DISPLAY_NAMES)
+
+regression_features_named = prepare_regression_lines_generic_x(named_features_data, 'Num_Features')
+
+named_feature_counts = [FEATURE_COUNTS[fs] for fs in named_filter_sets if fs in FEATURE_COUNTS]
+if len(named_feature_counts) > 0:
+    min_named_features = min(named_feature_counts)
+    max_named_features = max(named_feature_counts)
+else:
+    min_named_features, max_named_features = 0, 1
+
+plot_features_named = (
+    p9.ggplot() +
+    p9.geom_line(
+        data=regression_features_named,
+        mapping=p9.aes(x='Num_Features', y='Value'),
+        color='#999999', alpha=0.5, size=0.8
+    ) +
+    p9.geom_point(
+        data=named_features_data,
+        mapping=p9.aes(x='Num_Features', y='Value', shape='Filter Set Display', fill='Filter Set Display'),
+        color='black', size=2.5, alpha=0.8, stroke=0.5
+    ) +
+    p9.scale_shape_manual(values={FILTER_SET_DISPLAY_NAMES.get(fs, fs): shape_mapping[fs] for fs in named_filter_sets}, guide=False) +
+    p9.scale_fill_manual(values=color_mapping_display, limits=preferred_display_order_named, guide=False) +
+    p9.facet_wrap(
+        '~ BehaviorSorted',
+        scales='free_x',
+        nrow=2,
+        labeller=p9.labeller(BehaviorSorted=facet_labeller)
+    ) +
+    p9.scale_x_continuous(
+        limits=(min_named_features * 0.9, max_named_features * 1.05)
+    ) +
+    p9.scale_y_continuous(limits=(0, 1.05)) +
+    p9.labs(
+        title='Named keypoint sets (Feature Count)',
+        x='Number of Features',
+        y='F1 Value'
+    ) +
+    COMMON_THEME +
+    p9.theme(
+        figure_size=(8, 4),
+        panel_spacing=0.04,
+        legend_position='none'
+    )
+)
+
+plot_features_named.save('./plots/correlation_named_features_plotnine.png', dpi=300, verbose=False)
+plot_features_named.save('./plots/correlation_named_features_plotnine.svg', verbose=False)
+
+print("  Saved: correlation_named_features_plotnine.png/svg")
 
 # ============================================================================
 # FIGURE 2: Other Sets - Sensitivity Analysis
@@ -479,6 +602,76 @@ print("  Saved: correlation_other_plotnine.png/svg")
 
 
 # ============================================================================
+# FIGURE 2b: Other Sets - Feature Count on X-axis
+# ============================================================================
+
+print("\nGenerating Panel B (features): Systematic Ablations vs. Feature Count...")
+
+other_features_data = other_data.copy()
+other_features_data['BehaviorSorted'] = other_features_data['Behavior'].map(
+    lambda x: sort_key_map.get(x, x)
+)
+other_features_data['is_2kp'] = other_features_data['Filter Set'] == 'nose_butt'
+other_features_data['Filter Set Display'] = other_features_data['Filter Set'].map(FILTER_SET_DISPLAY_NAMES)
+
+regression_features_other = prepare_regression_lines_generic_x(other_features_data, 'Num_Features')
+
+other_feature_counts = [FEATURE_COUNTS[fs] for fs in other_filter_sets if fs in FEATURE_COUNTS]
+if len(other_feature_counts) > 0:
+    min_other_features = min(other_feature_counts)
+    max_other_features = max(other_feature_counts)
+else:
+    min_other_features, max_other_features = 0, 1
+
+plot_features_other = (
+    p9.ggplot() +
+    p9.geom_line(
+        data=regression_features_other,
+        mapping=p9.aes(x='Num_Features', y='Value'),
+        color='#2166AC', alpha=0.8, size=1.5
+    ) +
+    p9.geom_point(
+        data=other_features_data[~other_features_data['is_2kp']],
+        mapping=p9.aes(x='Num_Features', y='Value', shape='Filter Set Display', fill='Filter Set Display'),
+        color='black', size=2.5, alpha=0.8, stroke=0.5
+    ) +
+    p9.geom_point(
+        data=other_features_data[other_features_data['is_2kp']],
+        mapping=p9.aes(x='Num_Features', y='Value', shape='Filter Set Display', fill='Filter Set Display', color='Filter Set Display'),
+        size=3, alpha=0.9, stroke=1.2
+    ) +
+    p9.scale_color_manual(values=other_color_mapping_display, guide=False) +
+    p9.scale_shape_manual(values={FILTER_SET_DISPLAY_NAMES.get(fs, fs): other_shape_mapping[fs] for fs in other_filter_sets}, guide=False) +
+    p9.scale_fill_manual(values=other_color_mapping_display, limits=preferred_display_order_other, guide=False) +
+    p9.facet_wrap(
+        '~ BehaviorSorted',
+        scales='free_x',
+        nrow=2,
+        labeller=p9.labeller(BehaviorSorted=facet_labeller)
+    ) +
+    p9.scale_x_continuous(
+        limits=(min_other_features * 0.9, max_other_features * 1.05)
+    ) +
+    p9.scale_y_continuous(limits=(0, 1.05)) +
+    p9.labs(
+        title='Other keypoint sets (Feature Count)',
+        x='Number of Features',
+        y='F1 Value'
+    ) +
+    COMMON_THEME +
+    p9.theme(
+        figure_size=(8, 4),
+        panel_spacing=0.04,
+        legend_position='none'
+    )
+)
+
+plot_features_other.save('./plots/correlation_other_features_plotnine.png', dpi=300, verbose=False)
+plot_features_other.save('./plots/correlation_other_features_plotnine.svg', verbose=False)
+
+print("  Saved: correlation_other_features_plotnine.png/svg")
+
+# ============================================================================
 # Save statistics
 # ============================================================================
 
@@ -556,6 +749,76 @@ results_other_df = pd.DataFrame(results_other)
 results_other_df.to_csv('./plots/correlation_sensitivity_plotnine.csv', index=False)
 print(f"  Saved: correlation_sensitivity_plotnine.csv ({len(results_other_df)} behaviors)")
 
+# Statistics for "other" group - feature-count x-axis (with sensitivity analysis)
+results_other_features = []
+for behavior in behaviors:
+    behavior_data = other_data[other_data['Behavior'] == behavior].dropna(
+        subset=['Num_Features', 'Value']
+    )
+
+    if len(behavior_data) < 3:
+        continue
+
+    behavior_display = BEHAVIOR_DISPLAY_NAMES.get(behavior, behavior)
+
+    # WITH 2-kp
+    r_with, p_with = pearsonr(behavior_data['Num_Features'], behavior_data['Value'])
+    r2_with = r_with ** 2
+
+    # Fit regression to get slope and intercept
+    x = behavior_data['Num_Features'].values
+    y = behavior_data['Value'].values
+    p_fit = Polynomial.fit(x, y, 1)
+    coeffs = p_fit.convert().coef
+    slope_with = float(coeffs[1]) if len(coeffs) > 1 else 0.0
+    intercept_with = float(coeffs[0]) if len(coeffs) > 0 else 0.0
+
+    # WITHOUT 2-kp
+    data_no2kp = behavior_data[behavior_data['Filter Set'] != 'nose_butt']
+
+    if len(data_no2kp) >= 3:
+        r_without, p_without = pearsonr(data_no2kp['Num_Features'], data_no2kp['Value'])
+        r2_without = r_without ** 2
+
+        x_no2kp = data_no2kp['Num_Features'].values
+        y_no2kp = data_no2kp['Value'].values
+        p_fit_no2kp = Polynomial.fit(x_no2kp, y_no2kp, 1)
+        coeffs_no2kp = p_fit_no2kp.convert().coef
+        slope_without = float(coeffs_no2kp[1]) if len(coeffs_no2kp) > 1 else 0.0
+        intercept_without = float(coeffs_no2kp[0]) if len(coeffs_no2kp) > 0 else 0.0
+
+        delta_r2 = r2_with - r2_without
+        delta_slope = slope_with - slope_without
+    else:
+        r2_without = np.nan
+        p_without = np.nan
+        slope_without = np.nan
+        intercept_without = np.nan
+        delta_r2 = np.nan
+        delta_slope = np.nan
+
+    results_other_features.append({
+        'Behavior': behavior_display,
+        # With 2-kp metrics
+        'Slope_with_2kp': slope_with,
+        'Intercept_with_2kp': intercept_with,
+        'R2_with_2kp': r2_with,
+        'p_with_2kp': p_with,
+        # Without 2-kp metrics
+        'Slope_without_2kp': slope_without,
+        'Intercept_without_2kp': intercept_without,
+        'R2_without_2kp': r2_without,
+        'p_without_2kp': p_without,
+        # Differences
+        'Delta_Slope': delta_slope,
+        'Delta_R2': delta_r2,
+        'Percent_Reduction_R2': (delta_r2 / r2_with * 100) if r2_with > 0 else np.nan
+    })
+
+results_other_features_df = pd.DataFrame(results_other_features)
+results_other_features_df.to_csv('./plots/correlation_sensitivity_features_plotnine.csv', index=False)
+print(f"  Saved: correlation_sensitivity_features_plotnine.csv ({len(results_other_features_df)} behaviors)")
+
 # Statistics for "named" group
 results_named = []
 for behavior in behaviors:
@@ -591,6 +854,40 @@ for behavior in behaviors:
 results_named_df = pd.DataFrame(results_named)
 results_named_df.to_csv('./plots/correlation_named_plotnine.csv', index=False)
 print(f"  Saved: correlation_named_plotnine.csv ({len(results_named_df)} behaviors)")
+
+# Statistics for "named" group - feature-count x-axis
+results_named_features = []
+for behavior in behaviors:
+    behavior_data = named_data[named_data['Behavior'] == behavior].dropna(
+        subset=['Num_Features', 'Value']
+    )
+
+    if len(behavior_data) < 3:
+        continue
+
+    behavior_display = BEHAVIOR_DISPLAY_NAMES.get(behavior, behavior)
+
+    r, p = pearsonr(behavior_data['Num_Features'], behavior_data['Value'])
+    r2 = r ** 2
+
+    x = behavior_data['Num_Features'].values
+    y = behavior_data['Value'].values
+    p_fit = Polynomial.fit(x, y, 1)
+    coeffs = p_fit.convert().coef
+    slope = float(coeffs[1]) if len(coeffs) > 1 else 0.0
+    intercept = float(coeffs[0]) if len(coeffs) > 0 else 0.0
+
+    results_named_features.append({
+        'Behavior': behavior_display,
+        'Slope': slope,
+        'Intercept': intercept,
+        'R2': r2,
+        'p_value': p
+    })
+
+results_named_features_df = pd.DataFrame(results_named_features)
+results_named_features_df.to_csv('./plots/correlation_named_features_plotnine.csv', index=False)
+print(f"  Saved: correlation_named_features_plotnine.csv ({len(results_named_features_df)} behaviors)")
 
 # ============================================================================
 # Create formatted summary tables for publication
@@ -630,6 +927,36 @@ if len(results_named_df) > 0:
         f.write(summary_named.to_string(index=False))
         f.write("\n")
     print("  Saved: correlation_summary_named.txt")
+
+# Named group (features) - clean summary table
+if 'results_named_features_df' in locals() and len(results_named_features_df) > 0:
+    if BEHAVIOR_ORDER:
+        behavior_to_idx = {BEHAVIOR_DISPLAY_NAMES.get(b, b): i for i, b in enumerate(BEHAVIOR_ORDER)}
+        results_named_features_df['_sort_key'] = results_named_features_df['Behavior'].map(
+            lambda x: behavior_to_idx.get(x, 999)
+        )
+        results_named_features_df = results_named_features_df.sort_values('_sort_key').drop(columns=['_sort_key'])
+
+    summary_named_features = results_named_features_df[['Behavior', 'Slope', 'R2', 'p_value']].copy()
+    summary_named_features['Slope'] = summary_named_features['Slope'].apply(lambda x: f"{x:.4f}")
+    summary_named_features['R2'] = summary_named_features['R2'].apply(lambda x: f"{x:.3f}")
+    summary_named_features['p_value'] = summary_named_features['p_value'].apply(
+        lambda x: f"{x:.4f}" if x >= 0.0001 else "<0.0001"
+    )
+    summary_named_features.columns = ['Behavior', 'Slope (m)', 'R²', 'p-value']
+
+    summary_named_features.to_csv('./plots/correlation_summary_named_features.csv', index=False)
+    print("  Saved: correlation_summary_named_features.csv")
+
+    with open('./plots/correlation_summary_named_features.txt', 'w') as f:
+        f.write("Correlation Analysis Summary - Named Keypoint Sets (Feature Count)\n")
+        f.write("=" * 80 + "\n\n")
+        f.write("Slope (m): Change in F1 per additional feature\n")
+        f.write("R²: Coefficient of determination\n")
+        f.write("p-value: Statistical significance of correlation\n\n")
+        f.write(summary_named_features.to_string(index=False))
+        f.write("\n")
+    print("  Saved: correlation_summary_named_features.txt")
 
 # Other group - summary table with both conditions
 if len(results_other_df) > 0:
@@ -691,3 +1018,61 @@ if len(results_other_df) > 0:
         f.write(summary_other.to_string(index=False))
         f.write("\n")
     print("  Saved: correlation_summary_other.txt")
+
+# Other group (features) - summary table with both conditions
+if 'results_other_features_df' in locals() and len(results_other_features_df) > 0:
+    if BEHAVIOR_ORDER:
+        behavior_to_idx = {BEHAVIOR_DISPLAY_NAMES.get(b, b): i for i, b in enumerate(BEHAVIOR_ORDER)}
+        results_other_features_df['_sort_key'] = results_other_features_df['Behavior'].map(
+            lambda x: behavior_to_idx.get(x, 999)
+        )
+        results_other_features_df = results_other_features_df.sort_values('_sort_key').drop(columns=['_sort_key'])
+
+    summary_other_features = pd.DataFrame({
+        'Behavior': results_other_features_df['Behavior'],
+        'Slope_with_2kp': results_other_features_df['Slope_with_2kp'].apply(
+            lambda x: f"{x:.4f}" if not np.isnan(x) else "N/A"
+        ),
+        'R2_with_2kp': results_other_features_df['R2_with_2kp'].apply(
+            lambda x: f"{x:.3f}" if not np.isnan(x) else "N/A"
+        ),
+        'p_with_2kp': results_other_features_df['p_with_2kp'].apply(
+            lambda x: f"{x:.4f}" if not np.isnan(x) and x >= 0.0001 else ("<0.0001" if not np.isnan(x) else "N/A")
+        ),
+        'Slope_without_2kp': results_other_features_df['Slope_without_2kp'].apply(
+            lambda x: f"{x:.4f}" if not np.isnan(x) else "N/A"
+        ),
+        'R2_without_2kp': results_other_features_df['R2_without_2kp'].apply(
+            lambda x: f"{x:.3f}" if not np.isnan(x) else "N/A"
+        ),
+        'p_without_2kp': results_other_features_df['p_without_2kp'].apply(
+            lambda x: f"{x:.4f}" if not np.isnan(x) and x >= 0.0001 else ("<0.0001" if not np.isnan(x) else "N/A")
+        ),
+        'Delta_Slope': results_other_features_df['Delta_Slope'].apply(
+            lambda x: f"{x:.4f}" if not np.isnan(x) else "N/A"
+        ),
+        'Delta_R2': results_other_features_df['Delta_R2'].apply(
+            lambda x: f"{x:.3f}" if not np.isnan(x) else "N/A"
+        ),
+    })
+    summary_other_features.columns = [
+        'Behavior',
+        'Slope (m) - With 2-kp', 'R² - With 2-kp', 'p-value - With 2-kp',
+        'Slope (m) - Without 2-kp', 'R² - Without 2-kp', 'p-value - Without 2-kp',
+        'Δ Slope', 'Δ R²'
+    ]
+
+    summary_other_features.to_csv('./plots/correlation_summary_other_features.csv', index=False)
+    print("  Saved: correlation_summary_other_features.csv")
+
+    with open('./plots/correlation_summary_other_features.txt', 'w') as f:
+        f.write("Correlation Analysis Summary - Other Keypoint Sets (Feature Count)\n")
+        f.write("=" * 100 + "\n\n")
+        f.write("Slope (m): Change in F1 per additional feature\n")
+        f.write("R²: Coefficient of determination\n")
+        f.write("p-value: Statistical significance of correlation\n")
+        f.write("Δ Slope: Change in slope when removing 2-kp configuration\n")
+        f.write("Δ R²: Change in R² when removing 2-kp configuration\n\n")
+        f.write(summary_other_features.to_string(index=False))
+        f.write("\n")
+    print("  Saved: correlation_summary_other_features.txt")
