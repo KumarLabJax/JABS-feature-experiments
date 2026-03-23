@@ -97,9 +97,12 @@ def filter_feature_list(features: List, base_group: str, window_group: Union[str
     elif base_group in keypoint_regex.keys():
         selected_features = filter_features(selected_features, keypoint_regex[base_group])
     elif base_group in all_keypoint_subsets.keys():
+        # Build a regex matching features that belong to keypoints NOT in this subset,
+        # plus all segmentation features (subsets are keypoint-only comparisons).
+        # Then: keep all keypoint features first, then remove those outside the subset.
         subset_regex = '|'.join([seg_regex] + [regex for key,regex in keypoint_regex.items() if key not in all_keypoint_subsets[base_group]])
-        selected_features = filter_features(selected_features, all_keypoint_regex)
-        selected_features = filter_features(selected_features, subset_regex, False)
+        selected_features = filter_features(selected_features, all_keypoint_regex)  # keep all keypoint features
+        selected_features = filter_features(selected_features, subset_regex, False)  # remove features not in this subset
     else:
         raise ValueError(f'{base_group} is not a valid filter key.')
 
