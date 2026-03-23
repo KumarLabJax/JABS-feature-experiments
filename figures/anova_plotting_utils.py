@@ -14,14 +14,21 @@ import plotnine as p9
 
 def save_anova_results(results: Dict, output_path: str):
     """
-    Save comprehensive ANOVA results to a JSON file.
-    Includes ANOVA statistics, summary stats, assumptions, and ALL pairwise comparisons.
+    Save comprehensive ANOVA or Kruskal-Wallis results to a JSON file.
+    Includes test statistics, summary stats, assumptions (for ANOVA), and ALL pairwise comparisons.
+    Automatically detects whether results are from ANOVA (f_statistic) or Kruskal-Wallis (h_statistic).
     """
     json_results = {}
     for behavior, result in results.items():
         if 'error' in result:
             json_results[behavior] = {'error': result['error']}
             continue
+        
+        # Detect test type: ANOVA has f_statistic and assumptions, Iman-Davenport has f_statistic but no assumptions
+        # Check for assumptions field (ANOVA has it, Iman-Davenport doesn't)
+        has_assumptions = 'assumptions' in result and result.get('assumptions') is not None
+        is_anova = 'f_statistic' in result and has_assumptions
+        is_iman_davenport = 'f_statistic' in result and not has_assumptions
         
         # Convert pairwise_pvalues dict (tuples as keys) to list of dicts
         pairwise_list = []
@@ -37,23 +44,40 @@ def save_anova_results(results: Dict, output_path: str):
         summary_stats = {}
         if 'summary_stats' in result:
             for group, stats in result['summary_stats'].items():
-                summary_stats[str(group)] = {
+                stat_dict = {
                     'n': int(stats['n']),
-                    'mean': float(stats['mean']),
-                    'std': float(stats['std']),
-                    'sem': float(stats['sem'])
+                    'mean': float(stats.get('mean', np.nan)) if 'mean' in stats else None,
+                    'std': float(stats.get('std', np.nan)) if 'std' in stats else None,
+                    'sem': float(stats.get('sem', np.nan)) if 'sem' in stats else None
                 }
+                # Add non-parametric stats if available
+                if 'median' in stats:
+                    stat_dict['median'] = float(stats['median'])
+                if 'q25' in stats:
+                    stat_dict['q25'] = float(stats['q25'])
+                if 'q75' in stats:
+                    stat_dict['q75'] = float(stats['q75'])
+                if 'iqr' in stats:
+                    stat_dict['iqr'] = float(stats['iqr'])
+                summary_stats[str(group)] = stat_dict
         
-        json_results[behavior] = {
-            'f_statistic': float(result['f_statistic']),
+        # Build base result structure
+        base_result = {
             'p_value': float(result['p_value']),
             'significant': bool(result['significant']),
             'n_groups': int(result.get('n_groups', 0)),
             'groups': [str(g) for g in result.get('groups', [])],
             'summary_stats': summary_stats,
             'significant_pairs': [[str(g1), str(g2)] for g1, g2 in result.get('significant_pairs', [])],
-            'all_pairwise_comparisons': pairwise_list,
-            'assumptions': {
+            'all_pairwise_comparisons': pairwise_list
+        }
+        
+        # Add test-specific statistics
+        if is_anova:
+            base_result['test_type'] = 'anova'
+            base_result['f_statistic'] = float(result['f_statistic'])
+            # Add assumptions for ANOVA
+            base_result['assumptions'] = {
                 'normality': {
                     str(g): {
                         'test': v.get('test', 'unknown'),
@@ -66,7 +90,13 @@ def save_anova_results(results: Dict, output_path: str):
                     if 'p' in result.get('assumptions', {}).get('homogeneity', {}) else None
                 }
             }
-        }
+        elif is_iman_davenport:
+            base_result['test_type'] = 'iman_davenport'
+            base_result['f_statistic'] = float(result['f_statistic'])
+            # Iman-Davenport doesn't have assumptions (non-parametric)
+            base_result['assumptions'] = None
+        
+        json_results[behavior] = base_result
     
     os.makedirs(os.path.dirname(output_path) if os.path.dirname(output_path) else '.', exist_ok=True)
     with open(output_path, 'w') as f:

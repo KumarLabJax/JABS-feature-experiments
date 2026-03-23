@@ -85,8 +85,8 @@ def plot_pose(pose, keypoint_mask: List[int] = [], keypoint_skeleton: List[List[
 		plot += p9.geom_point(hidden_keypoints, p9.aes(x='x', y='y'), color=hidden_color, size=size)
 	if len(line_df) > 0:
 		line_df = pd.concat(line_df)
-		plot += p9.geom_line(line_df, p9.aes(x='x', y='y', group='grp'), size=size / 2)
-	plot += p9.geom_point(pose_df, p9.aes(x='x', y='y'), size=size)
+		plot += p9.geom_line(line_df, p9.aes(x='x', y='y', group='grp'), color='red', size=size / 2)
+	plot += p9.geom_point(pose_df, p9.aes(x='x', y='y'), color='red', size=size)
 	plot += p9.theme_void()
 	plot += p9.theme(aspect_ratio=1.0)
 	return plot
@@ -125,7 +125,7 @@ def plot_seg(seg_data: np.ndarray, size: Optional[int] = 1) -> p9.ggplot:
 		plot_df.append(tmp_df)
 	plot_df = pd.concat(plot_df)
 	plot = p9.ggplot()
-	plot += p9.geom_segment(plot_df, p9.aes(x='x', y='y', xend='xend', yend='yend', group='idx'), size=size)
+	plot += p9.geom_segment(plot_df, p9.aes(x='x', y='y', xend='xend', yend='yend', group='idx'), color='red', size=size)
 	plot += p9.theme_void()
 	plot += p9.theme(aspect_ratio=1.0)
 	return plot
@@ -151,7 +151,7 @@ def trim_contour(contour_data: np.ndarray, default: int = -1) -> np.ndarray:
 
 size = 12
 egocentric_pose = make_egocentric_points(pose)
-plot_pose(egocentric_pose, [], hidden_color='gray', size=size).save('JABS_Skeleton.pdf')
+plot_pose(egocentric_pose, [], hidden_color='gray', size=size).save('JABS_Skeleton.svg')
 for subset_key, subset_list in all_keypoint_subsets.items():
 	if subset_key == 'sun_wang_paper_mars_no_tail':
 		skeleton = SUN_SKELETON
@@ -164,7 +164,7 @@ for subset_key, subset_list in all_keypoint_subsets.items():
 	keypoints_to_remove = [idx for key, idx in keypoint_idxs.items() if key not in subset_list]
 	plot = plot_pose(egocentric_pose, keypoints_to_remove, skeleton, hidden_color='gray', size=size)
 	# print(plot)
-	plot.save(f'{subset_key}_Skeleton.pdf')
+	plot.save(f'{subset_key}_Skeleton.svg')
 
 
-plot_seg(segmentation, size=size / 2).save('Segmentation.pdf')
+plot_seg(segmentation, size=size / 2).save('Segmentation.svg')

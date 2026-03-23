@@ -12,16 +12,19 @@ Options:
 1. One-way ANOVA per behavior (tests differences between keypoint subsets within each behavior)
 2. Mixed-effects ANOVA across all behaviors (optional, tests differences while accounting for behavior)
 3. Post-hoc Tukey HSD tests (only run when ANOVA is significant, p < 0.05)
+4. Friedman test with Nemenyi post-hoc (use --friedman flag, assumes paired/repeated measures data)
 
 The script also provides:
 - Assumption checking (normality, homogeneity of variance)
 - Post-hoc tests (Tukey HSD) for all pairwise comparisons
+- Friedman test with Nemenyi post-hoc for paired/repeated measures data (use --friedman flag)
 - Summary statistics (mean, std, sem, n)
 
 Usage:
     python run_anova_f1_other_no_seg.py --group both
     python run_anova_f1_other_no_seg.py --group named
     python run_anova_f1_other_no_seg.py --group other --mixed
+    python run_anova_f1_other_no_seg.py --group both --friedman
 """
 
 import os
@@ -29,10 +32,18 @@ import warnings
 
 import numpy as np
 import pandas as pd
-from scipy.stats import f_oneway, levene, normaltest, shapiro
+from scipy.stats import f_oneway, levene, normaltest, shapiro, friedmanchisquare
 from statsmodels.formula.api import ols
 from statsmodels.stats.anova import anova_lm
 from statsmodels.stats.multicomp import pairwise_tukeyhsd
+
+# Try to import scikit-posthocs for post-hoc tests (non-parametric)
+try:
+    import scikit_posthocs as sp
+    HAS_SCIKIT_POSTHOCS = True
+except ImportError:
+    HAS_SCIKIT_POSTHOCS = False
+    print("Warning: scikit-posthocs not available. Post-hoc tests will use manual implementation.")
 
 from plotting_config import (
     BEHAVIOR_DISPLAY_NAMES,
@@ -287,6 +298,188 @@ def run_oneway_anova_per_behavior(data, behavior_col='Behavior', group_col='Filt
             'significant_pairs': significant_pairs,
             'pairwise_pvalues': pairwise_pvalues
         }
+    
+    return results
+
+def detect_replicate_id(data):
+    """
+    Detect if there's a column that identifies replicates across groups.
+    Common names: 'replicate', 'instance', 'seed', 'run', 'fold', 'cv_fold', etc.
+    
+    Returns:
+        str or None: Name of replicate ID column if found, None otherwise
+    """
+    # Check for common replicate ID column names (case-insensitive)
+    possible_ids = ['replicate', 'instance', 'seed', 'run', 'fold', 'cv_fold', 'id', 'replicate_id', 
+                     'fold_id', 'cross_validation_fold', 'cv_fold_id', 'split', 'train_split']
+    
+    # First try exact matches (case-sensitive)
+    for col in possible_ids:
+        if col in data.columns:
+            return col
+    
+    # Then try case-insensitive matches
+    data_cols_lower = {col.lower(): col for col in data.columns}
+    for possible_id in possible_ids:
+        if possible_id.lower() in data_cols_lower:
+            return data_cols_lower[possible_id.lower()]
+    
+    return None
+
+
+def run_friedman_per_behavior(data, behavior_col='Behavior', group_col='Filter Set Display', value_col='f1'):
+    """
+    Run Friedman test (non-parametric alternative to ANOVA) separately for each behavior.
+    
+    The Friedman test is appropriate for paired/repeated measures data (same replicates across groups).
+    Includes post-hoc Nemenyi test (standard post-hoc for Friedman).
+    
+    Returns:
+        dict with results per behavior
+    """
+    results = {}
+    behaviors = data[behavior_col].unique()
+    
+    # Detect replicate ID column (for paired data)
+    replicate_id_col = detect_replicate_id(data)
+    
+    for behavior in behaviors:
+        behavior_data = data[data[behavior_col] == behavior].copy()
+        
+        if behavior_data.empty:
+            continue
+        
+        # Get groups (keypoint sets/filter sets)
+        groups = behavior_data[group_col].unique()
+        if len(groups) < 2:
+            results[behavior] = {
+                'error': 'Insufficient groups for Friedman test (need at least 2)',
+                'n_groups': len(groups)
+            }
+            continue
+        
+        # Always assume paired data (same replicates across keypoint sets)
+        # If no replicate ID found, create temporary one based on row order
+        if replicate_id_col is None or replicate_id_col not in behavior_data.columns:
+            behavior_data['_temp_replicate_id'] = behavior_data.groupby(group_col).cumcount()
+            replicate_id_col = '_temp_replicate_id'
+        
+        # Prepare data for Friedman test: need wide format with replicates as rows
+        # and groups (keypoint sets) as columns
+        try:
+            # Pivot to wide format: replicate_id x group (keypoint set)
+            pivot_data = behavior_data.pivot_table(
+                index=replicate_id_col,
+                columns=group_col,
+                values=value_col,
+                aggfunc='mean'  # In case of duplicates
+            )
+            
+            # Remove rows with any missing values (Friedman requires complete cases)
+            pivot_data = pivot_data.dropna()
+            
+            if len(pivot_data) < 2 or len(pivot_data.columns) < 2:
+                results[behavior] = {
+                    'error': 'Insufficient data for Friedman test after removing incomplete cases',
+                    'n_groups': len(pivot_data.columns),
+                    'n_replicates': len(pivot_data)
+                }
+                continue
+            
+            # Run Friedman test
+            groups_list = [pivot_data[col].values for col in pivot_data.columns]
+            stat, p_value = friedmanchisquare(*groups_list)
+            is_significant = p_value < 0.05
+            
+            # Calculate summary statistics
+            summary_stats = {}
+            valid_groups = list(pivot_data.columns)
+            for group in valid_groups:
+                values = pivot_data[group].dropna()
+                if len(values) > 0:
+                    sem = np.std(values, ddof=1) / np.sqrt(len(values)) if len(values) > 1 else 0
+                    summary_stats[group] = {
+                        'n': len(values),
+                        'mean': float(np.mean(values)),
+                        'std': float(np.std(values, ddof=1)),
+                        'sem': sem
+                    }
+            
+            # Post-hoc tests (Nemenyi test) - only run if Friedman is significant
+            posthoc_results = None
+            significant_pairs = []
+            pairwise_pvalues = {}
+            
+            if is_significant and HAS_SCIKIT_POSTHOCS and len(pivot_data.columns) > 1:
+                try:
+                    # Nemenyi test expects wide-format DataFrame (replicates as rows, groups as columns)
+                    nemenyi_result = sp.posthoc_nemenyi_friedman(pivot_data)
+                    
+                    # Extract ALL pairwise comparisons (only upper triangle to avoid duplicates)
+                    group_names = list(nemenyi_result.index)
+                    for i, group1 in enumerate(group_names):
+                        for j, group2 in enumerate(group_names):
+                            if i < j:  # Only upper triangle (excludes diagonal)
+                                p_adj = nemenyi_result.loc[group1, group2]
+                                # Handle potential NaN or asymmetry
+                                if pd.isna(p_adj):
+                                    p_adj = nemenyi_result.loc[group2, group1]
+                                
+                                if not pd.isna(p_adj):
+                                    p_adj = float(p_adj)
+                                    
+                                    # Ensure p-value is between 0 and 1 (safety check)
+                                    if p_adj > 1.0:
+                                        p_adj = 1.0
+                                    elif p_adj < 0.0:
+                                        p_adj = 0.0
+                                    
+                                    pair_key = tuple(sorted([group1, group2]))
+                                    pairwise_pvalues[pair_key] = p_adj
+                                    
+                                    if p_adj < 0.05:
+                                        significant_pairs.append((group1, group2))
+                    
+                    posthoc_results = {
+                        'test': 'nemenyi',
+                        'method': 'scikit-posthocs',
+                        'summary': f"Nemenyi test (scikit-posthocs) - standard post-hoc for Friedman test"
+                    }
+                except Exception as e:
+                    posthoc_results = {'error': str(e), 'test': 'nemenyi'}
+            elif is_significant:
+                posthoc_results = {
+                    'test': 'nemenyi',
+                    'error': 'scikit-posthocs not available for Nemenyi test',
+                    'summary': 'Nemenyi test requires scikit-posthocs library'
+                }
+            else:
+                # Friedman not significant, skip post-hoc tests
+                posthoc_results = {
+                    'test': 'nemenyi',
+                    'summary': 'Post-hoc tests not performed (Friedman p-value >= 0.05)',
+                    'skipped': True,
+                    'reason': f'Friedman p-value = {p_value:.4f} >= 0.05'
+                }
+            
+            results[behavior] = {
+                'f_statistic': float(stat),  # Friedman chi-square statistic (stored as f_statistic for compatibility)
+                'p_value': float(p_value),
+                'significant': is_significant,
+                'n_groups': len(valid_groups),
+                'n_replicates': len(pivot_data),
+                'groups': list(valid_groups),
+                'summary_stats': summary_stats,
+                'posthoc': posthoc_results,
+                'significant_pairs': significant_pairs,
+                'pairwise_pvalues': pairwise_pvalues
+            }
+        except Exception as e:
+            results[behavior] = {
+                'error': f'Error running Friedman test: {str(e)}',
+                'n_groups': len(groups)
+            }
+            continue
     
     return results
 
@@ -819,14 +1012,294 @@ def save_comprehensive_anova_results(anova_results, group_name, output_dir):
     print(f"  Saved comprehensive ANOVA results (JSON) to: {json_path}")
 
 
-def print_results(results, analysis_type='oneway_per_behavior'):
-    """Print ANOVA results in a readable format."""
-    print("=" * 80)
-    print(f"ANOVA RESULTS - {analysis_type.upper().replace('_', ' ')}")
-    print("=" * 80)
-    print()
+def save_comprehensive_friedman_results(friedman_results, group_name, output_dir):
+    """
+    Save comprehensive Friedman and Nemenyi post-hoc results to CSV, TXT, and JSON files.
     
-    if analysis_type == 'oneway_per_behavior':
+    Similar to save_comprehensive_anova_results but for Friedman test.
+    """
+    import os
+    
+    if not friedman_results:
+        return
+    
+    os.makedirs(output_dir, exist_ok=True)
+    
+    # Create comprehensive results table (summary)
+    rows = []
+    cld_by_behavior = {}
+    
+    for behavior, result in friedman_results.items():
+        if 'error' in result:
+            continue
+            
+        behavior_display = BEHAVIOR_DISPLAY_NAMES.get(behavior, behavior)
+        
+        # Friedman test results
+        chi2_stat = result['f_statistic']  # Stored as f_statistic but is actually chi-square statistic
+        p_val = result['p_value']
+        sig = '***' if p_val < 0.001 else '**' if p_val < 0.01 else '*' if p_val < 0.05 else 'ns'
+        
+        # Get all pairwise comparisons from post-hoc test
+        pairwise_pvals = result.get('pairwise_pvalues', {})
+        sig_pairs = result.get('significant_pairs', [])
+        groups = result.get('groups', [])
+        summary_stats = result.get('summary_stats', {})
+        
+        # Compute Compact Letter Display (CLD)
+        posthoc = result.get('posthoc', {})
+        if not posthoc.get('skipped', False) and groups:
+            cld = compute_cld_fixed(groups, sig_pairs)
+            cld_by_behavior[behavior] = cld
+        else:
+            cld_by_behavior[behavior] = {}
+        
+        # Format significant pairs
+        if posthoc.get('skipped', False):
+            sig_comp_str = "N/A (Friedman not significant, post-hoc tests not performed)"
+        elif sig_pairs:
+            sig_comparisons = []
+            for g1, g2 in sig_pairs:
+                pair_key = tuple(sorted([g1, g2]))
+                p = pairwise_pvals.get(pair_key, np.nan)
+                if not np.isnan(p):
+                    p_str = f"{p:.4f}" if p >= 0.0001 else "<0.0001"
+                    sig_comparisons.append(f"{g1} vs {g2} (p={p_str})")
+                else:
+                    sig_comparisons.append(f"{g1} vs {g2}")
+            sig_comp_str = "; ".join(sig_comparisons)
+        else:
+            sig_comp_str = "None"
+        
+        rows.append({
+            'Behavior': behavior_display,
+            'Chi-square statistic': f"{chi2_stat:.3f}",
+            'Friedman p-value': f"{p_val:.4f}" if p_val >= 0.0001 else "<0.0001",
+            'Significance': sig,
+            'N Replicates': result.get('n_replicates', 'N/A'),
+            'Significant Pairwise Comparisons (Nemenyi)': sig_comp_str
+        })
+    
+    if rows:
+        df_table = pd.DataFrame(rows)
+        
+        # Save summary as CSV
+        csv_path = os.path.join(output_dir, f'friedman_summary_{group_name}.csv')
+        df_table.to_csv(csv_path, index=False)
+        print(f"  Saved Friedman summary table to: {csv_path}")
+        
+        # Save summary as formatted text table
+        txt_path = os.path.join(output_dir, f'friedman_summary_{group_name}.txt')
+        with open(txt_path, 'w') as f:
+            f.write(f"Friedman Test Summary - {group_name.capitalize()} Keypoint Sets\n")
+            f.write("=" * 120 + "\n\n")
+            f.write("Significance codes: *** p<0.001, ** p<0.01, * p<0.05, ns = not significant\n\n")
+            f.write(df_table.to_string(index=False))
+            f.write("\n\n")
+            f.write("Note: Only significant pairwise comparisons (p < 0.05, Nemenyi test) are listed in summary.\n")
+            f.write("Post-hoc tests are only performed when Friedman is significant (p < 0.05).\n")
+            f.write("Note: Friedman test is appropriate for paired/repeated measures data (same replicates across keypoint sets).\n")
+        print(f"  Saved summary formatted table to: {txt_path}")
+        
+        # Create a table with means and CLD
+        cld_table_rows = []
+        for behavior, result in friedman_results.items():
+            if 'error' in result:
+                continue
+            
+            behavior_display = BEHAVIOR_DISPLAY_NAMES.get(behavior, behavior)
+            summary_stats = result.get('summary_stats', {})
+            cld = cld_by_behavior.get(behavior, {})
+            
+            for kp_set_name, stats in summary_stats.items():
+                mean = stats.get('mean', np.nan)
+                sem = stats.get('sem', np.nan)
+                n = stats.get('n', 0)
+                cld_letter = cld.get(kp_set_name, '')
+                
+                cld_table_rows.append({
+                    'Behavior': behavior_display,
+                    'Keypoint Set': kp_set_name,
+                    'Mean': f"{mean:.4f}" if not np.isnan(mean) else "N/A",
+                    'SEM': f"{sem:.4f}" if not np.isnan(sem) else "N/A",
+                    'N': n,
+                    'CLD': cld_letter
+                })
+        
+        if cld_table_rows:
+            df_cld = pd.DataFrame(cld_table_rows)
+            
+            # Sort by behavior order if available
+            if BEHAVIOR_ORDER:
+                behavior_to_idx = {BEHAVIOR_DISPLAY_NAMES.get(b, b): i for i, b in enumerate(BEHAVIOR_ORDER)}
+                df_cld['_sort_key'] = df_cld['Behavior'].map(lambda x: behavior_to_idx.get(x, 999))
+                df_cld = df_cld.sort_values(['_sort_key', 'Keypoint Set']).drop(columns=['_sort_key'])
+            
+            # Save CLD table as CSV
+            cld_csv_path = os.path.join(output_dir, f'means_with_cld_friedman_{group_name}.csv')
+            df_cld.to_csv(cld_csv_path, index=False)
+            print(f"  Saved means with CLD to: {cld_csv_path}")
+            
+            # Save CLD table as formatted text
+            cld_txt_path = os.path.join(output_dir, f'means_with_cld_friedman_{group_name}.txt')
+            with open(cld_txt_path, 'w') as f:
+                f.write(f"Mean F1 Scores with Compact Letter Display (CLD) - {group_name.capitalize()} Keypoint Sets\n")
+                f.write("=" * 120 + "\n\n")
+                f.write("Groups that share a letter are not significantly different (Nemenyi test, p >= 0.05).\n")
+                f.write("Groups with no shared letters are significantly different (p < 0.05).\n")
+                f.write("CLD is only shown for behaviors where Friedman was significant.\n\n")
+                f.write(df_cld.to_string(index=False))
+                f.write("\n\n")
+                f.write("Note: Mean ± SEM (standard error of the mean) are shown.\n")
+            print(f"  Saved means with CLD formatted table to: {cld_txt_path}")
+        
+        # Create detailed pairwise comparisons table
+        pairwise_rows = []
+        for behavior, result in friedman_results.items():
+            if 'error' in result:
+                continue
+                
+            behavior_display = BEHAVIOR_DISPLAY_NAMES.get(behavior, behavior)
+            groups = result.get('groups', [])
+            pairwise_pvals = result.get('pairwise_pvalues', {})
+            sig_pairs = result.get('significant_pairs', [])
+            posthoc = result.get('posthoc', {})
+            
+            if posthoc.get('skipped', False):
+                continue
+            
+            for i, g1 in enumerate(groups):
+                for g2 in groups[i+1:]:
+                    pair_key = tuple(sorted([g1, g2]))
+                    p_adj = pairwise_pvals.get(pair_key, np.nan)
+                    is_sig = pair_key in [tuple(sorted([p1, p2])) for p1, p2 in sig_pairs]
+                    
+                    pairwise_rows.append({
+                        'Behavior': behavior_display,
+                        'Group 1': g1,
+                        'Group 2': g2,
+                        'Adjusted p-value (Nemenyi)': f"{p_adj:.6f}" if not np.isnan(p_adj) else "N/A",
+                        'Significant (p < 0.05)': 'Yes' if is_sig else 'No'
+                    })
+        
+        if pairwise_rows:
+            df_pairwise = pd.DataFrame(pairwise_rows)
+            
+            # Save detailed pairwise comparisons as CSV
+            pairwise_csv_path = os.path.join(output_dir, f'nemenyi_pairwise_comparisons_{group_name}.csv')
+            df_pairwise.to_csv(pairwise_csv_path, index=False)
+            print(f"  Saved detailed Nemenyi pairwise comparisons to: {pairwise_csv_path}")
+            
+            # Save detailed pairwise comparisons as formatted text
+            pairwise_txt_path = os.path.join(output_dir, f'nemenyi_pairwise_comparisons_{group_name}.txt')
+            with open(pairwise_txt_path, 'w') as f:
+                f.write(f"Nemenyi Test Pairwise Comparisons - {group_name.capitalize()} Keypoint Sets\n")
+                f.write("=" * 120 + "\n\n")
+                f.write("All pairwise comparisons are shown below (only for behaviors where Friedman was significant).\n")
+                f.write("Significant comparisons (p < 0.05) are marked with 'Yes'.\n")
+                f.write("Note: Post-hoc tests are only performed when Friedman p-value < 0.05.\n\n")
+                f.write(df_pairwise.to_string(index=False))
+                f.write("\n\n")
+                f.write("Note: Nemenyi test is the standard post-hoc for Friedman test.\n")
+            print(f"  Saved detailed pairwise comparisons formatted table to: {pairwise_txt_path}")
+            
+            # Create table with ONLY significant pairs
+            sig_pairwise_rows = [row for row in pairwise_rows if row['Significant (p < 0.05)'] == 'Yes']
+            
+            if sig_pairwise_rows:
+                df_sig_pairwise = pd.DataFrame(sig_pairwise_rows)
+                
+                # Sort by behavior order if available
+                if BEHAVIOR_ORDER:
+                    behavior_to_idx = {BEHAVIOR_DISPLAY_NAMES.get(b, b): i for i, b in enumerate(BEHAVIOR_ORDER)}
+                    df_sig_pairwise['_sort_key'] = df_sig_pairwise['Behavior'].map(
+                        lambda x: behavior_to_idx.get(x, 999)
+                    )
+                    df_sig_pairwise = df_sig_pairwise.sort_values('_sort_key').drop(columns=['_sort_key'])
+                
+                # Save significant pairwise comparisons as CSV
+                sig_pairwise_csv_path = os.path.join(output_dir, f'nemenyi_significant_only_{group_name}.csv')
+                df_sig_pairwise.to_csv(sig_pairwise_csv_path, index=False)
+                print(f"  Saved significant Nemenyi pairs only to: {sig_pairwise_csv_path}")
+                
+                # Save significant pairwise comparisons as formatted text
+                sig_pairwise_txt_path = os.path.join(output_dir, f'nemenyi_significant_only_{group_name}.txt')
+                with open(sig_pairwise_txt_path, 'w') as f:
+                    f.write(f"Nemenyi Test Significant Pairwise Comparisons Only - {group_name.capitalize()} Keypoint Sets\n")
+                    f.write("=" * 120 + "\n\n")
+                    f.write("Only significantly different pairs (p < 0.05, Nemenyi test) are shown below.\n\n")
+                    f.write(df_sig_pairwise.to_string(index=False))
+                    f.write("\n\n")
+                    f.write("Note: Nemenyi test is the standard post-hoc for Friedman test.\n")
+                    f.write("Only pairs with p < 0.05 are included in this table.\n")
+                print(f"  Saved significant pairs formatted table to: {sig_pairwise_txt_path}")
+                
+                # Create publication-ready table (cleaner format for papers)
+                pub_rows = []
+                for _, row in df_sig_pairwise.iterrows():
+                    # Format p-value for publication (use <0.001 for very small values)
+                    p_val_str = row['Adjusted p-value (Nemenyi)']
+                    if p_val_str != "N/A":
+                        try:
+                            p_val = float(p_val_str)
+                            if p_val < 0.001:
+                                p_val_str = "<0.001"
+                            elif p_val < 0.01:
+                                p_val_str = f"{p_val:.3f}"
+                            else:
+                                p_val_str = f"{p_val:.3f}"
+                        except (ValueError, TypeError):
+                            pass
+                    
+                    pub_rows.append({
+                        'Behavior': row['Behavior'],
+                        'Comparison': f"{row['Group 1']} vs {row['Group 2']}",
+                        'p-value': p_val_str
+                    })
+                
+                df_pub = pd.DataFrame(pub_rows)
+                pub_csv_path = os.path.join(output_dir, f'publication_table_nemenyi_{group_name}.csv')
+                df_pub.to_csv(pub_csv_path, index=False)
+                print(f"  Saved publication-ready table to: {pub_csv_path}")
+                
+                # Also save as LaTeX table format (pairwise comparisons)
+                pub_latex_path = os.path.join(output_dir, f'publication_table_nemenyi_{group_name}.tex')
+                with open(pub_latex_path, 'w') as f:
+                    f.write("\\begin{table}[h]\n")
+                    f.write("\\centering\n")
+                    caption = f"\\caption{{Significant pairwise comparisons (Nemenyi test post-hoc) for {group_name.capitalize()} keypoint sets.}}\n"
+                    f.write(caption)
+                    f.write(f"\\label{{tab:nemenyi_{group_name}}}\n")
+                    f.write("\\begin{tabular}{lcc}\n")
+                    f.write("\\toprule\n")
+                    f.write("Behavior & Comparison & Adjusted p-value \\\\\n")
+                    f.write("\\midrule\n")
+                    for _, row in df_pub.iterrows():
+                        behavior = row['Behavior'].replace('&', '\\&')
+                        comparison = row['Comparison'].replace('&', '\\&')
+                        p_val = row['p-value']
+                        f.write(f"{behavior} & {comparison} & {p_val} \\\\\n")
+                    f.write("\\bottomrule\n")
+                    f.write("\\end{tabular}\n")
+                    f.write("\\end{table}\n")
+                print(f"  Saved LaTeX table to: {pub_latex_path}")
+            else:
+                print(f"  No significant pairwise comparisons found for {group_name} group")
+    
+    # Save as JSON (reuse the same function)
+    json_path = os.path.join(output_dir, f'friedman_results_{group_name}.json')
+    save_anova_results(friedman_results, json_path)
+    print(f"  Saved comprehensive Friedman results (JSON) to: {json_path}")
+
+
+def print_results(results, analysis_type='oneway_per_behavior'):
+    """Print ANOVA or Friedman test results in a readable format."""
+    if analysis_type == 'friedman_per_behavior':
+        print("=" * 80)
+        print(f"FRIEDMAN TEST RESULTS - {analysis_type.upper().replace('_', ' ')}")
+        print("=" * 80)
+        print()
+        
         for behavior, result in results.items():
             if 'error' in result:
                 print(f"\n{BEHAVIOR_DISPLAY_NAMES.get(behavior, behavior)}:")
@@ -834,10 +1307,11 @@ def print_results(results, analysis_type='oneway_per_behavior'):
                 continue
             
             print(f"\n{BEHAVIOR_DISPLAY_NAMES.get(behavior, behavior)}:")
-            print(f"  F-statistic: {result['f_statistic']:.4f}")
+            print(f"  Chi-square statistic: {result['f_statistic']:.4f}")
             print(f"  p-value: {result['p_value']:.6f}")
             print(f"  Statistically Significant: {'YES' if result['significant'] else 'NO'} (alpha = 0.05)")
             print(f"  Number of groups: {result['n_groups']}")
+            print(f"  Number of replicates: {result.get('n_replicates', 'N/A')}")
             print(f"  Groups: {', '.join(result['groups'])}")
             
             print("\n  Summary Statistics:")
@@ -849,7 +1323,7 @@ def print_results(results, analysis_type='oneway_per_behavior'):
                 print(f"      sem = {stats_dict['sem']:.4f}")
             
             if result['posthoc']:
-                print("\n  Post-hoc Tests (Tukey HSD):")
+                print("\n  Post-hoc Tests (Nemenyi):")
                 if 'error' in result['posthoc']:
                     print(f"    ERROR: {result['posthoc']['error']}")
                 else:
@@ -857,16 +1331,53 @@ def print_results(results, analysis_type='oneway_per_behavior'):
             
             print("-" * 80)
     
-    elif analysis_type == 'mixed':
-        if 'error' in results:
-            print(f"ERROR: {results['error']}")
-        else:
-            print("\nANOVA Table:")
-            print(results['anova_table'])
-            print("\nModel Summary:")
-            print(results['summary'])
+    else:
+        print("=" * 80)
+        print(f"ANOVA RESULTS - {analysis_type.upper().replace('_', ' ')}")
+        print("=" * 80)
+        print()
+        
+        if analysis_type == 'oneway_per_behavior':
+            for behavior, result in results.items():
+                if 'error' in result:
+                    print(f"\n{BEHAVIOR_DISPLAY_NAMES.get(behavior, behavior)}:")
+                    print(f"  ERROR: {result['error']}")
+                    continue
+                
+                print(f"\n{BEHAVIOR_DISPLAY_NAMES.get(behavior, behavior)}:")
+                print(f"  F-statistic: {result['f_statistic']:.4f}")
+                print(f"  p-value: {result['p_value']:.6f}")
+                print(f"  Statistically Significant: {'YES' if result['significant'] else 'NO'} (alpha = 0.05)")
+                print(f"  Number of groups: {result['n_groups']}")
+                print(f"  Groups: {', '.join(result['groups'])}")
+                
+                print("\n  Summary Statistics:")
+                for group, stats_dict in result['summary_stats'].items():
+                    print(f"    {group}:")
+                    print(f"      n = {stats_dict['n']}")
+                    print(f"      mean = {stats_dict['mean']:.4f}")
+                    print(f"      std = {stats_dict['std']:.4f}")
+                    print(f"      sem = {stats_dict['sem']:.4f}")
+                
+                if result['posthoc']:
+                    print("\n  Post-hoc Tests (Tukey HSD):")
+                    if 'error' in result['posthoc']:
+                        print(f"    ERROR: {result['posthoc']['error']}")
+                    else:
+                        print(f"    {result['posthoc']['summary']}")
+                
+                print("-" * 80)
+        
+        elif analysis_type == 'mixed':
+            if 'error' in results:
+                print(f"ERROR: {results['error']}")
+            else:
+                print("\nANOVA Table:")
+                print(results['anova_table'])
+                print("\nModel Summary:")
+                print(results['summary'])
 
-def run_analysis_for_group(filter_sets, group_name, run_mixed=False, compare_with_without_2kp=False, include_seg=False):
+def run_analysis_for_group(filter_sets, group_name, run_mixed=False, compare_with_without_2kp=False, include_seg=False, run_friedman=False):
     """
     Run ANOVA analysis for a specific group of keypoint sets.
     
@@ -876,6 +1387,7 @@ def run_analysis_for_group(filter_sets, group_name, run_mixed=False, compare_wit
         run_mixed: Whether to run mixed ANOVA across all behaviors
         compare_with_without_2kp: For 'other' group, run separate analyses with and without 2-kp
         include_seg: Whether to include segmentation in the analysis
+        run_friedman: Whether to run Friedman test with Nemenyi post-hoc (assumes paired data)
     """
     # For "other" group, optionally run with and without 2-kp
     if group_name == 'other' and compare_with_without_2kp and 'nose_butt' in filter_sets:
@@ -885,7 +1397,7 @@ def run_analysis_for_group(filter_sets, group_name, run_mixed=False, compare_wit
         print("=" * 80)
         results_with = _run_single_anova_analysis(filter_sets, group_name, run_mixed, 
                                                    exclude_2kp=False, suffix='with_2kp', 
-                                                   include_seg=include_seg)
+                                                   include_seg=include_seg, run_friedman=run_friedman)
         
         # Run analysis WITHOUT 2-kp
         print("\n" + "=" * 80)
@@ -893,16 +1405,16 @@ def run_analysis_for_group(filter_sets, group_name, run_mixed=False, compare_wit
         print("=" * 80)
         results_without = _run_single_anova_analysis(filter_sets, group_name, run_mixed,
                                                      exclude_2kp=True, suffix='without_2kp',
-                                                     include_seg=include_seg)
+                                                     include_seg=include_seg, run_friedman=run_friedman)
         
         return {'with_2kp': results_with, 'without_2kp': results_without}
     else:
         # Standard analysis (exclude segmentation by default, but include 2-kp if present)
         return _run_single_anova_analysis(filter_sets, group_name, run_mixed, 
-                                         exclude_2kp=False, suffix='', include_seg=include_seg)
+                                         exclude_2kp=False, suffix='', include_seg=include_seg, run_friedman=run_friedman)
 
 
-def _run_single_anova_analysis(filter_sets, group_name, run_mixed, exclude_2kp=False, suffix='', include_seg=False):
+def _run_single_anova_analysis(filter_sets, group_name, run_mixed, exclude_2kp=False, suffix='', include_seg=False, run_friedman=False):
     """
     Run a single ANOVA analysis with specified filter sets.
     
@@ -913,6 +1425,7 @@ def _run_single_anova_analysis(filter_sets, group_name, run_mixed, exclude_2kp=F
         exclude_2kp: If True, exclude nose_butt (2-kp set)
         suffix: Suffix for output file names
         include_seg: If True, include segmentation in the analysis
+        run_friedman: If True, also run Friedman test with Nemenyi post-hoc (assumes paired data)
     """
     print("Loading data...")
     
@@ -960,6 +1473,39 @@ def _run_single_anova_analysis(filter_sets, group_name, run_mixed, exclude_2kp=F
     
     print_results(oneway_results, 'oneway_per_behavior')
     
+    # Optional: Run Friedman test (assumes paired/repeated measures data)
+    friedman_results = None
+    if run_friedman:
+        print("\n\n" + "=" * 80)
+        print("FRIEDMAN TEST: Friedman test with Nemenyi post-hoc")
+        print("=" * 80)
+        print("(Assumes paired/repeated measures: same replicates across keypoint sets)")
+        print()
+        
+        friedman_results = run_friedman_per_behavior(
+            raw_data,
+            behavior_col='Behavior',
+            group_col='Filter Set Display',
+            value_col=METRIC
+        )
+        
+        print_results(friedman_results, 'friedman_per_behavior')
+        
+        # Summary for Friedman tests
+        print("\n\n" + "=" * 80)
+        print(f"SUMMARY (FRIEDMAN) - {group_name.upper()} KEYPOINT SETS{condition_label}")
+        print("=" * 80)
+        
+        significant_behaviors_friedman = [b for b, r in friedman_results.items() 
+                                         if 'error' not in r and r.get('significant', False)]
+        
+        if significant_behaviors_friedman:
+            print(f"\nBehaviors with statistically significant differences (Friedman, p < 0.05): {len(significant_behaviors_friedman)}")
+            for b in significant_behaviors_friedman:
+                print(f"  - {BEHAVIOR_DISPLAY_NAMES.get(b, b)}")
+        else:
+            print("\nNo behaviors showed statistically significant differences (Friedman, p < 0.05)")
+    
     # Optional: Run mixed ANOVA across all behaviors
     if run_mixed:
         print("\n\n" + "=" * 80)
@@ -993,7 +1539,11 @@ def _run_single_anova_analysis(filter_sets, group_name, run_mixed, exclude_2kp=F
     else:
         print("\nNo behaviors showed statistically significant differences (p < 0.05)")
     
-    return oneway_results
+    # Return both ANOVA and Friedman results if Friedman was run
+    if run_friedman and friedman_results is not None:
+        return {'anova': oneway_results, 'friedman': friedman_results}
+    else:
+        return oneway_results
 
 def main():
     """Main function to run the analysis."""
@@ -1012,11 +1562,16 @@ def main():
                        help='For "other" group, run separate analyses with and without 2-kp set')
     parser.add_argument('--include-seg', action='store_true',
                        help='Include segmentation in the analysis (by default, segmentation is excluded)')
+    parser.add_argument('--friedman', action='store_true',
+                       help='Also run Friedman test with Nemenyi post-hoc (assumes paired/repeated measures data)')
     
     args = parser.parse_args()
     
     print("=" * 80)
-    print("F1 VALUES ANOVA ANALYSIS")
+    if args.friedman:
+        print("F1 VALUES STATISTICAL ANALYSIS (ANOVA + FRIEDMAN)")
+    else:
+        print("F1 VALUES ANOVA ANALYSIS")
     print("=" * 80)
     print()
     
@@ -1028,7 +1583,8 @@ def main():
             NAMED_KEYPOINT_SETS,
             'named',
             run_mixed=args.mixed,
-            include_seg=args.include_seg
+            include_seg=args.include_seg,
+            run_friedman=args.friedman
         )
     
     if args.group in ['other', 'both']:
@@ -1037,7 +1593,8 @@ def main():
             'other',
             run_mixed=args.mixed,
             compare_with_without_2kp=args.compare_2kp,
-            include_seg=args.include_seg
+            include_seg=args.include_seg,
+            run_friedman=args.friedman
         )
     
     # Save comprehensive results if output directory is specified
@@ -1048,16 +1605,32 @@ def main():
         for group_name, group_results in results.items():
             if not group_results:
                 continue
-                
-            # Handle case where results is a dict with 'with_2kp' and 'without_2kp' keys
-            if isinstance(group_results, dict) and 'with_2kp' in group_results:
-                print(f"\nSaving results for {group_name} keypoint sets (with 2-kp)...")
-                save_comprehensive_anova_results(group_results['with_2kp'], f"{group_name}_with_2kp", args.output_dir)
-                print(f"\nSaving results for {group_name} keypoint sets (without 2-kp)...")
-                save_comprehensive_anova_results(group_results['without_2kp'], f"{group_name}_without_2kp", args.output_dir)
-            else:
-                print(f"\nSaving results for {group_name} keypoint sets...")
-                save_comprehensive_anova_results(group_results, group_name, args.output_dir)
+            
+            def save_group_results(gr, suffix=''):
+                """Helper function to save results for a group."""
+                if isinstance(gr, dict):
+                    # Check if it's anova/friedman structure
+                    if 'anova' in gr and 'friedman' in gr:
+                        # Save ANOVA results
+                        print(f"\nSaving ANOVA results for {group_name} keypoint sets{suffix}...")
+                        save_comprehensive_anova_results(gr['anova'], f"{group_name}{suffix}", args.output_dir)
+                        # Save Friedman results
+                        print(f"\nSaving Friedman results for {group_name} keypoint sets{suffix}...")
+                        save_comprehensive_friedman_results(gr['friedman'], f"{group_name}{suffix}", args.output_dir)
+                    # Check if it's with_2kp/without_2kp structure
+                    elif 'with_2kp' in gr:
+                        save_group_results(gr['with_2kp'], '_with_2kp')
+                        save_group_results(gr['without_2kp'], '_without_2kp')
+                    else:
+                        # Regular results dict
+                        print(f"\nSaving results for {group_name} keypoint sets{suffix}...")
+                        save_comprehensive_anova_results(gr, f"{group_name}{suffix}", args.output_dir)
+                else:
+                    # Regular results (not a dict with special structure)
+                    print(f"\nSaving results for {group_name} keypoint sets{suffix}...")
+                    save_comprehensive_anova_results(gr, f"{group_name}{suffix}", args.output_dir)
+            
+            save_group_results(group_results)
     
     # Save results as JSON if requested (legacy option)
     if args.save_results:
@@ -1096,14 +1669,22 @@ def main():
         print("(Run separate analyses above for detailed results)")
         print()
         print("Note: ANOVA assumptions (normality, homogeneity of variance) should be checked.")
-        print("If assumptions are violated, consider non-parametric alternatives (Kruskal-Wallis test).")
+        if args.friedman:
+            print("Friedman test (with Nemenyi post-hoc) has been run as an alternative for paired/repeated measures data.")
+        else:
+            print("If data is paired/repeated measures, consider Friedman test (use --friedman flag).")
     
     print("\n" + "=" * 80)
     print("INTERPRETATION GUIDE:")
     print("=" * 80)
     print("• Statistical significance (p < 0.05): Means are different beyond chance")
     print()
-    print("• Post-hoc Tukey HSD tests identify which specific pairs differ significantly")
+    if args.friedman:
+        print("• Parametric tests (ANOVA + Tukey HSD): Use when assumptions are met and data is independent")
+        print("• Friedman test (with Nemenyi post-hoc): Use for paired/repeated measures data")
+        print("  (same replicates evaluated with different keypoint sets)")
+        print()
+    print("• Post-hoc tests (Tukey HSD or Nemenyi) identify which specific pairs differ significantly")
     print("  after correcting for multiple comparisons")
 
 if __name__ == '__main__':

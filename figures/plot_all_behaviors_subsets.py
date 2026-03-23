@@ -214,8 +214,8 @@ def create_improved_bar_plots(metric_df, filter_sets, group_name, output_dir, be
 
     # Choose color scheme
     if highlight_segmentation and include_segmentation:
-        # Blue shades for keypoints, red for segmentation
-        blues_palette = ['#6BAED6', '#4292C6', '#2171B5', '#08519C', '#08306B', '#9ECAE1', '#C6DBEF', '#DEEBF7']
+        # Blue shades for keypoints, red for segmentation (dark to light)
+        blues_palette = ['#08306B', '#08519C', '#2171B5', '#4292C6', '#6BAED6', '#9ECAE1', '#C6DBEF', '#DEEBF7']
         keypoint_sets = [name for name in preferred_display_order if name != 'Segmentation']
         highlight_map = {}
         for name in preferred_display_order:
@@ -301,10 +301,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Plot all behaviors for keypoint/segmentation subsets.")
     parser.add_argument('--output_dir', type=str, required=True,
                         help='Directory to save output plots')
-    parser.add_argument('--run-anova', action='store_true',
-                        help='Also run ANOVA analysis and save results to output directory')
+    parser.add_argument('--run-friedman', action='store_true',
+                        help='Run Friedman test with Nemenyi post-hoc and save results to output directory')
+    parser.add_argument('--include-seg', action='store_true',
+                        help='Include segmentation in Friedman test analysis (default: segmentation is excluded)')
     parser.add_argument('--compare-2kp', action='store_true',
-                        help='When running ANOVA, compare with/without 2-keypoint set for "other" group')
+                        help='When running Friedman test, compare with/without 2-keypoint set for "other" group')
     args = parser.parse_args()
     output_dir = args.output_dir
     os.makedirs(output_dir, exist_ok=True)
@@ -322,49 +324,70 @@ if __name__ == "__main__":
         df_to_save = metric_df.drop(columns=['Offset', 'Window Set'], errors='ignore')
         df_to_save.to_csv(metrics_csv_path, index=False)
     
-    # Run ANOVA if requested
-    if args.run_anova:
+    # Run Friedman test if requested
+    if args.run_friedman:
+        seg_suffix = "_with_seg" if args.include_seg else ""
+        seg_label = " (including segmentation)" if args.include_seg else ""
         print("\n" + "=" * 80)
-        print("RUNNING ANOVA ANALYSIS")
+        print(f"RUNNING FRIEDMAN TEST WITH NEMENYI POST-HOC{seg_label}")
         print("=" * 80)
         try:
-            from run_anova_f1_other_no_seg import run_analysis_for_group, save_comprehensive_anova_results
+            from run_anova_f1_other_no_seg import run_analysis_for_group, save_comprehensive_friedman_results
             
-            # Run ANOVA for named group
-            print("\nRunning ANOVA for named keypoint sets...")
-            anova_results_named = run_analysis_for_group(
+            # Run Friedman test for named group
+            print(f"\nRunning Friedman test for named keypoint sets{seg_label}...")
+            friedman_results_named = run_analysis_for_group(
                 NAMED_KEYPOINT_SETS,
                 'named',
                 run_mixed=False,
-                compare_with_without_2kp=False
+                compare_with_without_2kp=False,
+                include_seg=args.include_seg,
+                run_friedman=True
             )
-            if anova_results_named:
-                save_comprehensive_anova_results(anova_results_named, "named", output_dir)
+            if friedman_results_named:
+                # Results structure: {'friedman': ...} (when run_friedman=True)
+                if isinstance(friedman_results_named, dict) and 'friedman' in friedman_results_named:
+                    save_comprehensive_friedman_results(friedman_results_named['friedman'], f"named{seg_suffix}", output_dir)
+                else:
+                    # Fallback: assume it's already friedman results
+                    save_comprehensive_friedman_results(friedman_results_named, f"named{seg_suffix}", output_dir)
             
-            # Run ANOVA for other group
-            print("\nRunning ANOVA for other keypoint sets...")
-            anova_results_other = run_analysis_for_group(
+            # Run Friedman test for other group
+            print(f"\nRunning Friedman test for other keypoint sets{seg_label}...")
+            friedman_results_other = run_analysis_for_group(
                 OTHER_KEYPOINT_SETS,
                 'other',
                 run_mixed=False,
-                compare_with_without_2kp=args.compare_2kp
+                compare_with_without_2kp=args.compare_2kp,
+                include_seg=args.include_seg,
+                run_friedman=True
             )
             
             # Handle results (may be dict with 'with_2kp'/'without_2kp' if compare_2kp is True)
-            if isinstance(anova_results_other, dict) and 'with_2kp' in anova_results_other:
-                if anova_results_other['with_2kp']:
-                    save_comprehensive_anova_results(anova_results_other['with_2kp'], "other_with_2kp", output_dir)
-                if anova_results_other['without_2kp']:
-                    save_comprehensive_anova_results(anova_results_other['without_2kp'], "other_without_2kp", output_dir)
-            elif anova_results_other:
-                save_comprehensive_anova_results(anova_results_other, "other", output_dir)
+            if isinstance(friedman_results_other, dict) and 'with_2kp' in friedman_results_other:
+                if friedman_results_other['with_2kp']:
+                    # Extract friedman results from nested structure
+                    if isinstance(friedman_results_other['with_2kp'], dict) and 'friedman' in friedman_results_other['with_2kp']:
+                        save_comprehensive_friedman_results(friedman_results_other['with_2kp']['friedman'], f"other_with_2kp{seg_suffix}", output_dir)
+                    else:
+                        save_comprehensive_friedman_results(friedman_results_other['with_2kp'], f"other_with_2kp{seg_suffix}", output_dir)
+                if friedman_results_other['without_2kp']:
+                    if isinstance(friedman_results_other['without_2kp'], dict) and 'friedman' in friedman_results_other['without_2kp']:
+                        save_comprehensive_friedman_results(friedman_results_other['without_2kp']['friedman'], f"other_without_2kp{seg_suffix}", output_dir)
+                    else:
+                        save_comprehensive_friedman_results(friedman_results_other['without_2kp'], f"other_without_2kp{seg_suffix}", output_dir)
+            elif friedman_results_other:
+                if isinstance(friedman_results_other, dict) and 'friedman' in friedman_results_other:
+                    save_comprehensive_friedman_results(friedman_results_other['friedman'], f"other{seg_suffix}", output_dir)
+                else:
+                    save_comprehensive_friedman_results(friedman_results_other, f"other{seg_suffix}", output_dir)
             
-            print("\nANOVA analysis complete!")
+            print("\nFriedman test analysis complete!")
         except ImportError as e:
-            print(f"\nWarning: Could not import ANOVA functions: {e}")
-            print("ANOVA analysis skipped. Run 'run_anova_f1_other_no_seg.py' separately if needed.")
+            print(f"\nWarning: Could not import Friedman test functions: {e}")
+            print("Friedman test analysis skipped. Run 'run_anova_f1_other_no_seg.py --friedman' separately if needed.")
         except Exception as e:
-            print(f"\nWarning: Error running ANOVA: {e}")
+            print(f"\nWarning: Error running Friedman test: {e}")
             print("Continuing with plotting only...")
     
     # Process named keypoint sets
