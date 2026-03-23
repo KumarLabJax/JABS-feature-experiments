@@ -193,5 +193,76 @@ def create_faceted_plot(data, x_col, y_col, fill_col, color_map, title, y_label,
     
     if add_hline:
         plot += p9.geom_hline(yintercept=0, color='blue', linetype='dashed')
-    
-    return plot 
+
+    return plot
+
+
+# Shared base theme. Scripts extend this with their own overrides (e.g. grid lines, font sizes).
+BASE_THEME = (
+    p9.theme_bw() +
+    p9.theme(
+        panel_border=p9.element_rect(color='black', size=1),
+        panel_grid_minor=p9.element_blank(),
+        text=p9.element_text(family='sans-serif'),
+    )
+)
+
+
+def split_behavior_label_3lines(label: str) -> str:
+    r"""Split a behavior display name into exactly 3 centered lines for facet labels.
+
+    Examples:
+        "JABS Supported Rearing" -> "JABS\nSupported\nRearing"
+        "Scratch"                -> "\nScratch\n"
+        "Left Turn"              -> "\nLeft Turn\n"  (kept on one line)
+    """
+    if not label:
+        return '\n\n'
+    if label in ['Left Turn', 'Right Turn']:
+        return f'\n{label}\n'
+    words = label.split()
+    if len(words) == 1:
+        return f'\n{words[0]}\n'
+    elif len(words) == 2:
+        return f'{words[0]}\n{words[1]}\n'
+    elif len(words) == 3:
+        return f'{words[0]}\n{words[1]}\n{words[2]}'
+    else:
+        first = words[0]
+        last = words[-1]
+        middle = ' '.join(words[1:-1])
+        return f'{first}\n{middle}\n{last}'
+
+
+def create_behavior_sort_key(behavior_order):
+    """Map behavior names to zero-padded sort keys (e.g. 'scratch' -> '02_scratch').
+
+    Returns an empty dict if behavior_order is None.
+    """
+    if behavior_order is None:
+        return {}
+    n_digits = len(str(len(behavior_order)))
+    return {b: f"{i+1:0{n_digits}d}_{b}" for i, b in enumerate(behavior_order)}
+
+
+def get_sorted_behavior_key(behavior, sort_key_map):
+    """Return the sort key for a behavior, falling back to the behavior name itself."""
+    return sort_key_map.get(behavior, behavior)
+
+
+def strip_sort_prefix(label):
+    """Strip the numeric sort prefix from a behavior label (e.g. '02_scratch' -> 'scratch')."""
+    if label and '_' in label:
+        parts = label.split('_', 1)
+        if len(parts) == 2 and parts[0].isdigit():
+            return parts[1]
+    return label
+
+
+def create_facet_labeller(behavior_display_names):
+    """Return a labeller function that strips sort prefix, applies display name mapping, and formats into 3 lines."""
+    def labeller(label):
+        clean_label = strip_sort_prefix(label)
+        display_name = behavior_display_names.get(clean_label, clean_label)
+        return split_behavior_label_3lines(display_name)
+    return labeller

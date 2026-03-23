@@ -12,35 +12,17 @@ from scipy.stats import pearsonr
 from plotting_config import (
     BEHAVIOR_DISPLAY_NAMES,
     BEHAVIOR_ORDER,
+    COLOR_MAP,
     FILTER_SET_DISPLAY_NAMES,
     NAMED_KEYPOINT_SETS,
     OTHER_KEYPOINT_SETS,
 )
-
-# Build COLOR_MAP matching plot_all_behaviors_subsets.py
-PASTEL_PALETTE = [
-    '#8DD3C7', '#FDD49E', '#BEBADA', '#FB8072', '#80B1D3', '#FDB462', '#B3DE69', '#FCCDE5', '#D9D9D9', '#BC80BD', '#CCEBC5', '#FDAE6B',
-    '#66C2A5', '#FC8D62', '#8DA0CB', '#E78AC3', '#A6D854', '#FFD92F', '#E5C494', '#B3B3B3'
-]
-_all_filter_set_keys = list(dict.fromkeys(NAMED_KEYPOINT_SETS + OTHER_KEYPOINT_SETS))
-_all_filter_set_displays = [FILTER_SET_DISPLAY_NAMES.get(fs, fs) for fs in _all_filter_set_keys]
-_reserved_colors = {
-    'All Keypoints': '#80B1D3',  # Set3 blue
-    'Segmentation': '#FB8072',   # Set3 coral/pink
-}
-COLOR_MAP = {}
-for name, color in _reserved_colors.items():
-    if name in _all_filter_set_displays:
-        COLOR_MAP[name] = color
-_remaining_colors = [c for c in PASTEL_PALETTE if c not in _reserved_colors.values()]
-_color_idx = 0
-for name in _all_filter_set_displays:
-    if name not in COLOR_MAP:
-        if _color_idx < len(_remaining_colors):
-            COLOR_MAP[name] = _remaining_colors[_color_idx]
-            _color_idx += 1
-        else:
-            COLOR_MAP[name] = '#CCCCCC'  # neutral fallback
+from plotting_utils import (
+    BASE_THEME,
+    split_behavior_label_3lines,
+    create_behavior_sort_key,
+    create_facet_labeller,
+)
 
 # Load data
 metric_df = pd.read_csv('./plots/metric_df_jabs_and_fft.csv')
@@ -89,60 +71,12 @@ other_filter_sets = [fs for fs in OTHER_KEYPOINT_SETS if fs != 'segmentation']
 named_data = f1_data[f1_data['Filter Set'].isin(named_filter_sets)]
 other_data = f1_data[f1_data['Filter Set'].isin(other_filter_sets)]
 
-# Common theme from your plots
-COMMON_THEME = p9.theme_bw() + p9.theme(
-    panel_border=p9.element_rect(color='black', size=1),
-    # Turn off grid lines for a cleaner look
+COMMON_THEME = BASE_THEME + p9.theme(
     panel_grid_major=p9.element_blank(),
-    panel_grid_minor=p9.element_blank(),
-    text=p9.element_text(family='sans-serif'),
     strip_text=p9.element_text(size=9, face='bold', margin={'t': 2, 'b': 2}),
     axis_text=p9.element_text(size=8),
     axis_title=p9.element_text(size=9),
 )
-
-
-def split_behavior_label_3lines(label: str) -> str:
-    """Split behavior label into 3 centered lines."""
-    if not label:
-        return '\n\n'
-    if label in ['Left Turn', 'Right Turn']:
-        return f'\n{label}\n'
-    words = label.split()
-    if len(words) == 1:
-        return f'\n{words[0]}\n'
-    elif len(words) == 2:
-        return f'{words[0]}\n{words[1]}\n'
-    elif len(words) == 3:
-        return f'{words[0]}\n{words[1]}\n{words[2]}'
-    else:
-        first = words[0]
-        last = words[-1]
-        middle = ' '.join(words[1:-1])
-        return f'{first}\n{middle}\n{last}'
-
-
-def create_behavior_sort_key(behavior_order):
-    """Create sort keys for behaviors."""
-    if behavior_order is None:
-        return {}
-    n_digits = len(str(len(behavior_order)))
-    return {b: f"{i+1:0{n_digits}d}_{b}" for i, b in enumerate(behavior_order)}
-
-
-def create_facet_labeller(behavior_display_names):
-    """Create labeller for facets."""
-    def labeller(label):
-        # Strip sort prefix
-        if label and '_' in label:
-            parts = label.split('_', 1)
-            if len(parts) == 2 and parts[0].isdigit():
-                label = parts[1]
-        # Get display name
-        display_name = behavior_display_names.get(label, label)
-        # Apply 3-line formatting
-        return split_behavior_label_3lines(display_name)
-    return labeller
 
 
 print("=" * 80)

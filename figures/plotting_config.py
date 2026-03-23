@@ -65,11 +65,39 @@ FILTER_SET_DISPLAY_NAMES = {
 # Display names for behaviors (for cleaner plot labels)
 BEHAVIOR_DISPLAY_NAMES = {
     'rearing_supported': 'JABS Supported Rearing',
-    'rearing_unsupported': 'JABS Unsupported Rearing', 
+    'rearing_unsupported': 'JABS Unsupported Rearing',
     'scratch': 'Scratch',
     'left_turn': 'Left Turn',
     'right_turn': 'Right Turn',
     'Supported': 'Sturman Supported Rearing',
     'Unsupported': 'Sturman Unsupported Rearing',
     'grooming': 'Grooming'
-} 
+}
+
+# Pastel palette from ColorBrewer Pastel1 and Pastel2
+PASTEL_PALETTE = [
+    '#8DD3C7', '#FDD49E', '#BEBADA', '#FB8072', '#80B1D3', '#FDB462', '#B3DE69', '#FCCDE5', '#D9D9D9', '#BC80BD', '#CCEBC5', '#FDAE6B',
+    '#66C2A5', '#FC8D62', '#8DA0CB', '#E78AC3', '#A6D854', '#FFD92F', '#E5C494', '#B3B3B3'
+]
+
+# Consistent color map for all filter sets across all plots.
+# 'All Keypoints' and 'Segmentation' get reserved bolder colors; the rest are assigned from PASTEL_PALETTE.
+_all_filter_set_keys = list(dict.fromkeys(NAMED_KEYPOINT_SETS + OTHER_KEYPOINT_SETS))
+_all_filter_set_displays = [FILTER_SET_DISPLAY_NAMES.get(fs, fs) for fs in _all_filter_set_keys]
+_reserved_colors = {
+    'All Keypoints': '#80B1D3',  # Set3 blue
+    'Segmentation': '#FB8072',   # Set3 coral/pink
+}
+COLOR_MAP = {}
+for _name, _color in _reserved_colors.items():
+    if _name in _all_filter_set_displays:
+        COLOR_MAP[_name] = _color
+_remaining_colors = [c for c in PASTEL_PALETTE if c not in _reserved_colors.values()]
+_color_idx = 0
+for _name in _all_filter_set_displays:
+    if _name not in COLOR_MAP:
+        if _color_idx < len(_remaining_colors):
+            COLOR_MAP[_name] = _remaining_colors[_color_idx]
+            _color_idx += 1
+        else:
+            COLOR_MAP[_name] = '#CCCCCC'  # neutral fallback
