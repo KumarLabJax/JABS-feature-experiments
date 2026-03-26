@@ -41,9 +41,9 @@ def classifier_performance_training(training_file: Path, filter_set: str, window
 
 	train_features, train_labels, valid_features, valid_labels = training_dataset.get_train_val_dfs()
 
-		classifier = Classifier()
-		# Use a fixed seed so experiment runs are reproducible.
-		classifier.train_classifier(train_labels, train_features, random_state=0xC0FFEE)
+	classifier = Classifier()
+	# Use a fixed seed so experiment runs are reproducible.
+	classifier.train_classifier(train_labels, train_features, random_state=0xC0FFEE)
 	predictions, pred_prob = classifier.infer_classifier(valid_features)
 	performance = classifier.eval_predictions(valid_labels, pred_prob)
 
