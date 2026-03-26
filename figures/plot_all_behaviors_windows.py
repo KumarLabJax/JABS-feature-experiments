@@ -16,46 +16,11 @@ except ImportError:
     HAS_SCIKIT_POSTHOCS = False
     print("Warning: scikit-posthocs not available. Dunn's test will use manual implementation.")
 from plotting_config import DATA_FOLDER, BEHAVIOR_ORDER, TRAINING_DATA_COUNTS, BEHAVIOR_DISPLAY_NAMES, METRICS
-from plotting_utils import (load_behavior_metrics, get_color_map, filter_and_prepare_data, 
-                          create_base_plot, create_faceted_plot)
+from plotting_utils import (load_behavior_metrics, get_color_map, filter_and_prepare_data,
+                           create_base_plot, create_faceted_plot, split_behavior_label_3lines)
 import argparse
 
 warnings.filterwarnings('ignore')
-
-def split_behavior_label_3lines(label: str) -> str:
-    r"""
-    Split behavior label into exactly 3 centered lines.
-    
-    Examples:
-    - "JABS Supported Rearing" -> "JABS\nSupported\nRearing"
-    - "Scratch" -> "\nScratch\n"
-    - "Left Turn" -> "\nLeft Turn\n" (kept on one line)
-    """
-    if not label:
-        return '\n\n'
-    
-    # Special case: keep "Left Turn" and "Right Turn" on one line
-    if label in ['Left Turn', 'Right Turn']:
-        return f'\n{label}\n'
-    
-    words = label.split()
-    
-    if len(words) == 1:
-        # Single word: center on middle line
-        return f'\n{words[0]}\n'
-    elif len(words) == 2:
-        # Two words: one per line, empty third line
-        return f'{words[0]}\n{words[1]}\n'
-    elif len(words) == 3:
-        # Three words: one per line
-        return f'{words[0]}\n{words[1]}\n{words[2]}'
-    else:
-        # More than 3 words: try to balance across 3 lines
-        # Put first word on line 1, last word on line 3, rest in middle
-        first = words[0]
-        last = words[-1]
-        middle = ' '.join(words[1:-1])
-        return f'{first}\n{middle}\n{last}'
 
 # filter group sets
 KEYPOINT_SET = 'keypoints'

@@ -42,6 +42,7 @@ def classifier_performance_training(training_file: Path, filter_set: str, window
 	train_features, train_labels, valid_features, valid_labels = training_dataset.get_train_val_dfs()
 
 	classifier = Classifier()
+	# Use a fixed seed so experiment runs are reproducible.
 	classifier.train_classifier(train_labels, train_features, random_state=0xC0FFEE)
 	predictions, pred_prob = classifier.infer_classifier(valid_features)
 	performance = classifier.eval_predictions(valid_labels, pred_prob)
@@ -111,7 +112,6 @@ def main(argv):
 	valid_splitter.add_argument('--test_file', help='File containing rows indicating the test dataset')
 	valid_splitter.add_argument('--cross_validation', help='Runs maximum k-fold cross validation holding out 1 video at a time', action='store_true')
 	parser.add_argument('--max_train_count', help='Maximum number of allowable videos to place into the training set (reduces RAM, currently unused)', default=np.inf, type=float)
-	parser.add_argument('--seed', help='Random seed to use when training', default=0xC0FFEE, type=int)
 	parser.add_argument('--out_results', help='Output results file', required=True)
 	#
 	args = parser.parse_args()

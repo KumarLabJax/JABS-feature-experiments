@@ -59,13 +59,9 @@ class TestDataset(unittest.TestCase):
 			unfiltered_nc = len(filter_feature_list(original_features, base_set, 'base', remove_circular=True))
 			circular_count = unfiltered - unfiltered_nc
 
-			# TODO
-			# Add in assertions for base set sizes
-
 			filtered = len(filter_feature_list(original_features, base_set, 'jabs'))
 			# JABS features add 6 window features per non-circular base
 			# and 2 window features per circular base
-			# print(f'{base_set}, JABS: {filtered} == {unfiltered_nc} * 7 + {circular_count} * 3 ({unfiltered_nc * (1 + 6) + circular_count * (1 + 2)})')
 			assert filtered == unfiltered_nc * (1 + 6) + circular_count * (1 + 2)
 
 			filtered = len(filter_feature_list(original_features, base_set, 'fft'))

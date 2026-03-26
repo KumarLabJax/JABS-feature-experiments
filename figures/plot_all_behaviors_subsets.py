@@ -17,6 +17,7 @@ import plotnine as p9
 from plotting_config import (
     BEHAVIOR_DISPLAY_NAMES,
     BEHAVIOR_ORDER,
+    COLOR_MAP,
     DATA_FOLDER,
     FILTER_SET_DISPLAY_NAMES,
     METRICS,
@@ -24,122 +25,21 @@ from plotting_config import (
     OTHER_KEYPOINT_SETS,
     TRAINING_DATA_COUNTS,
 )
-from plotting_utils import load_behavior_metrics
+from plotting_utils import (
+    load_behavior_metrics,
+    BASE_THEME,
+    split_behavior_label_3lines,
+    create_behavior_sort_key,
+    get_sorted_behavior_key,
+    strip_sort_prefix,
+    create_facet_labeller,
+)
 
 warnings.filterwarnings('ignore')
 
-# Common theme similar to compare-datasets-maze.py
-COMMON_THEME = p9.theme_bw() + p9.theme(
-    panel_border=p9.element_rect(color='black', size=1),
+COMMON_THEME = BASE_THEME + p9.theme(
     panel_grid_major=p9.element_line(color='grey', alpha=0.3),
-    panel_grid_minor=p9.element_blank(),
-    text=p9.element_text(family='sans-serif')  # Enforce sans-serif font
 )
-
-# Pastel palette from ColorBrewer Pastel1 and Pastel2
-PASTEL_PALETTE = [
-    '#8DD3C7', '#FDD49E', '#BEBADA', '#FB8072', '#80B1D3', '#FDB462', '#B3DE69', '#FCCDE5', '#D9D9D9', '#BC80BD', '#CCEBC5', '#FDAE6B',
-    '#66C2A5', '#FC8D62', '#8DA0CB', '#E78AC3', '#A6D854', '#FFD92F', '#E5C494', '#B3B3B3'
-]
-
-# Build a consistent color map for all filter sets across all plots
-_all_filter_set_keys = list(dict.fromkeys(NAMED_KEYPOINT_SETS + OTHER_KEYPOINT_SETS))
-_all_filter_set_displays = [FILTER_SET_DISPLAY_NAMES.get(fs, fs) for fs in _all_filter_set_keys]
-# Reserve specific pastel colors for All Keypoints and Segmentation (bolder palette)
-_reserved_colors = {
-    'All Keypoints': '#80B1D3',  # Set3 blue
-    'Segmentation': '#FB8072',   # Set3 coral/pink
-}
-COLOR_MAP = {}
-for name, color in _reserved_colors.items():
-    if name in _all_filter_set_displays:
-        COLOR_MAP[name] = color
-# Assign remaining colors without repetition from pastel palette
-_remaining_colors = [c for c in PASTEL_PALETTE if c not in _reserved_colors.values()]
-_color_idx = 0
-for name in _all_filter_set_displays:
-    if name not in COLOR_MAP:
-        if _color_idx < len(_remaining_colors):
-            COLOR_MAP[name] = _remaining_colors[_color_idx]
-            _color_idx += 1
-        else:
-            COLOR_MAP[name] = '#CCCCCC'  # neutral fallback
-
-
-def split_behavior_label_3lines(label: str) -> str:
-    r"""
-    Split behavior label into exactly 3 centered lines.
-    
-    Examples:
-    - "JABS Supported Rearing" -> "JABS\nSupported\nRearing"
-    - "Scratch" -> "\nScratch\n"
-    - "Left Turn" -> "\nLeft Turn\n" (kept on one line)
-    """
-    if not label:
-        return '\n\n'
-    
-    # Special case: keep "Left Turn" and "Right Turn" on one line
-    if label in ['Left Turn', 'Right Turn']:
-        return f'\n{label}\n'
-    
-    words = label.split()
-    
-    if len(words) == 1:
-        # Single word: center on middle line
-        return f'\n{words[0]}\n'
-    elif len(words) == 2:
-        # Two words: one per line, empty third line
-        return f'{words[0]}\n{words[1]}\n'
-    elif len(words) == 3:
-        # Three words: one per line
-        return f'{words[0]}\n{words[1]}\n{words[2]}'
-    else:
-        # More than 3 words: try to balance across 3 lines
-        # Put first word on line 1, last word on line 3, rest in middle
-        first = words[0]
-        last = words[-1]
-        middle = ' '.join(words[1:-1])
-        return f'{first}\n{middle}\n{last}'
-
-
-def create_behavior_sort_key(behavior_order):
-    """
-    Create a mapping from behavior names to sort keys that will enforce ordering.
-    
-    Returns a dict mapping behavior -> "01_behavior", "02_behavior", etc.
-    Uses 1-based indexing with leading zeros to ensure proper alphabetical sorting.
-    """
-    if behavior_order is None:
-        return {}
-    # Use 1-based indexing and ensure we have enough digits
-    n_digits = len(str(len(behavior_order)))
-    return {b: f"{i+1:0{n_digits}d}_{b}" for i, b in enumerate(behavior_order)}
-
-
-def get_sorted_behavior_key(behavior, sort_key_map):
-    """Get the sort key for a behavior, or return the behavior itself if not in map."""
-    return sort_key_map.get(behavior, behavior)
-
-
-def strip_sort_prefix(label):
-    """Strip the numeric sort prefix from a behavior label (e.g., '00_scratch' -> 'scratch')."""
-    if label and '_' in label:
-        parts = label.split('_', 1)
-        if len(parts) == 2 and parts[0].isdigit():
-            return parts[1]
-    return label
-
-
-def create_facet_labeller(behavior_display_names):
-    """Create a labeller function that strips sort prefix and applies display name mapping."""
-    def labeller(label):
-        # Strip the sort prefix first
-        clean_label = strip_sort_prefix(label)
-        # Get display name
-        display_name = behavior_display_names.get(clean_label, clean_label)
-        # Apply 3-line formatting
-        return split_behavior_label_3lines(display_name)
-    return labeller
 
 
 def create_improved_bar_plots(metric_df, filter_sets, group_name, output_dir, behavior_order=None, 

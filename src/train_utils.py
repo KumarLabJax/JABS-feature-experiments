@@ -239,7 +239,6 @@ class Classifier:
 		"""Infers a classifier on new features.
 
 		Args:
-			classifier: the xgboost classifier to use for predicting
 			features: features to predict on
 
 		Returns:
@@ -284,6 +283,6 @@ class Classifier:
 			eval_metrics['roc_auc'] = np.nan
 
 		eval_metrics['validation_label_size'] = len(gt_labels)
-		eval_metrics['validation_not_behavior'] = np.sum(gt_labels == 1)
-		eval_metrics['validation_behavior'] = np.sum(gt_labels == 0)
+		eval_metrics['validation_not_behavior'] = np.sum(gt_labels == 0)
+		eval_metrics['validation_behavior'] = np.sum(gt_labels == 1)
 		return eval_metrics
