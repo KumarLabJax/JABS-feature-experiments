@@ -242,4 +242,4 @@ Statistical significance annotations (compact letter display) on bar plots are g
 
 ## License
 
-This repository is licensed under The Jackson Laboratory Platform License Agreement for Non-Commercial Use. See [LICENSE](LICENSE) for the full terms.
+This repository is licensed under the Creative Commons Attribution-NonCommercial-ShareAlike 3.0 Unported license (`CC BY-NC-SA 3.0`). See [LICENSE](LICENSE) for details.
