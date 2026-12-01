@@ -22,8 +22,8 @@ set -euo pipefail
 
 # ---- EDIT THESE IF YOUR LAYOUT DIFFERS ----
 JABS_IMG=/projects/kumar-lab/USERS/bgeuther/cvpr_2025/JABS-GUI-with_jaaba_0306f27.sif
-TRAIN_IMG=/projects/kumar-lab/bgeuther/cvpr_2024/cvpr_2024.sif   # train_script.py's own environment (confirmed fine for this stage)
-REPO_DIR=/projects/kumar-lab/choij/cvpr_2024/JABS-feature-experiments   # where train_script.py + its src/ package actually live
+TRAIN_IMG=/projects/kumar-lab/USERS/bgeuther/cvpr_2024/cvpr_2024.sif   # train_script.py's own environment (confirmed fine for this stage)
+REPO_DIR=/projects/kumar-lab/choij/cvpr_2024/cvpr-2024   # where train_script.py + its src/ package actually live
 EXPT_DIR=/projects/kumar-lab/choij/cvpr_2024/combined_methods_papers_expts   # where THIS script + export_training_headless.py live
 RESULTS_DIR=/projects/kumar-lab/choij/cvpr_2024/experiment1_results
 WORK_ROOT=/projects/kumar-lab/choij/cvpr_2024/combined_methods_papers_expts/built_projects
